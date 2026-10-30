@@ -691,6 +691,62 @@ is never adjusted to obtain a better result.
   Equivalence with the production matcher is asserted over complete
   results, not over scores alone.
 
+### Recorded development selection result, 2026-10-30
+
+This is the outcome of the pre-registered development selection round. It
+is a record of a run, not a change of policy: no threshold, constraint,
+grid value or matching rule in this document was altered before, during or
+after it. The run is reproducible from `evaluation/development_search.py`
+against the development split alone.
+
+- **Selection outcome:** no eligible configuration. All 420 configurations
+  in the frozen grid were evaluated and all 420 were rejected.
+- **Binding constraint:** the false-strong-match rate, for every one of the
+  420. The other three constraints were satisfiable: stored-candidate
+  recall reached 1.0000 (400/400), escalation over positives 0.2950
+  (118/400), and the claim volume exceeded both the 100 minimum and the 300
+  target in most cells.
+- **Closest configuration:** fuzzy weight 0.30, accept floor 0.70, margin
+  0.20, candidate floor 0.10, with a false-strong-match rate of 0.0754
+  (23/305), 95 per cent Wilson interval [0.0508, 0.1106], against the limit
+  of 0.05. The interval's lower bound is above the limit, so this is a
+  clear failure and not a borderline pass. Across the grid the rate ranged
+  from 0.0754 to 0.2237.
+- **No selected configuration:** `planbridge-matcher-1` remains
+  provisional. It must not be described as evaluation-approved, and no
+  configuration may be registered as selected on the strength of this run.
+- **Failure cause:** every false strong claim was a negative event, and
+  every one of those was a cross-project negative: 23 of the split's 96.
+  No positive event presented as a single strong candidate had an
+  incorrect leading candidate, and all 100 off-schedule negatives and all
+  4 textless negatives escalated correctly. The failure is therefore in
+  rejecting negatives, not in retrieving the right activity.
+- **Known limitation:** matching weighs textual evidence against the
+  current project's candidate set. It does not establish whether a report
+  refers to work performed in that project, so a statement describing a
+  similar activity in another project can be ranked as a strong match. No
+  threshold in the grid separates those cases, because the textual
+  similarity is genuine and only the project of origin is wrong.
+- **Operational safeguard:** unchanged and load-bearing. A strong match is
+  a recommendation for human review, never authorization for a schedule
+  update. Every outcome requires human approval, so this limitation bears
+  on what the matcher may claim, not on what the system may apply.
+- **Evaluation integrity:** no criterion was relaxed, no cross-project
+  negative was removed from the dataset, no rule was added to suppress the
+  failing cases, and the best-scoring configuration was not selected. The
+  held-out split has not been generated, read or inspected; seed
+  `20261102` and partition B remain untouched.
+- **Permitted responses, undecided:** accepting and documenting the
+  limitation for v1.0, or changing the design and evaluating it against a
+  new held-out split from a new seed with criteria pre-registered before
+  that run. Either way, whether the matcher is a provisional ranking
+  mechanism for v1.0 or requires project-origin verification is a
+  decision that must precede any held-out evaluation.
+- **Candidate floor measured as inert:** every cell's metrics were
+  identical at candidate floors 0.10, 0.15 and 0.20. The floor pruned
+  nothing at any grid value, which confirms that it sits inside the
+  scoring noise. Recorded, not acted on.
+
 ## 6. Approval and transaction contract
 
 - Importing a report does not approve its extracted events.
@@ -777,6 +833,11 @@ The MVP is acceptable when:
   and the escalation rate, each with its denominator stated, together with
   the event, positive, negative and strong-claim counts for the development
   and held-out runs.
+
+The held-out criterion above is currently unmet and gated: the development
+selection round found no eligible configuration, so no configuration has
+been frozen and the held-out set has not been generated. The criterion is
+unchanged; see the recorded development selection result in section 5.
 
 ### Test execution prerequisites
 

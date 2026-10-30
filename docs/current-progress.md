@@ -1,6 +1,6 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `b80ae64` on branch `main`.
+Verified against the repository at commit `b4644e0` on branch `main`.
 Everything below was confirmed by inspecting files, running tests and
 querying the databases. Test numbers are actual run output, not estimates.
 
@@ -125,14 +125,14 @@ extractions cannot both insert.
   stored candidates. Fingerprint pinned at
   `7870b9c57574056f04af267ddc2f3df82084eac37cbb6e53765bafe373b75760`.
 
-### 2.5 Evaluation framework — partially complete
+### 2.5 Evaluation framework — steps 1 to 5 complete, selection failed
 
 | File | Status |
 |---|---|
 `backend/evaluation/synthetic_dataset.py` | **complete** — deterministic generator and validation |
 `backend/evaluation/evidence.py` | **complete** — cached component scores |
-`backend/evaluation/metrics.py` | **not written** |
-`backend/evaluation/development_search.py` | **not written** |
+`backend/evaluation/metrics.py` | **complete** — denominators, Wilson interval, claim guard |
+`backend/evaluation/development_search.py` | **complete** — the 420-cell grid and the selection rule |
 `backend/evaluation/benchmark.py` | **not written** |
 
 The development split generates 20 projects, 400 activities, 600 events,
@@ -140,6 +140,65 @@ The development split generates 20 projects, 400 activities, 600 events,
 processes produce an identical dataset. Evidence precomputation takes
 0.571 s for 11,920 pairs with a 2,363 KiB cache, against a measured naive
 grid cost of 366.5 s.
+
+`metrics.py` is pure accounting over results the production assembly and
+routing path produced. Every metric carries its own numerator and
+denominator, and an empty denominator makes a rate unavailable rather than
+zero. Top-1 accuracy reads the full scored set, so pruning cannot change
+which candidate led; stored-candidate recall inspects the stored list
+independently, identifier rows included. The 95 per cent Wilson interval
+uses a hard-coded quantile, so it is deterministic and adds no dependency;
+its expected bounds were verified against a 40-digit decimal computation
+rather than against the module's own output.
+
+### 2.5.1 The development selection round — ran, and failed
+
+**No configuration was selected.** All 420 configurations in the frozen
+grid were evaluated; all 420 were rejected. The binding constraint was the
+false-strong-match rate in every single cell.
+
+| Metric, best cell | Value | Constraint |
+|---|---|---|
+False-strong-match rate | **0.0754** (23/305), 95% Wilson [0.0508, 0.1106] | ≤ 0.05 — **failed** |
+Strong claims | 305 | ≥ 100 — met, 300 target also met |
+Stored-candidate recall | 1.0000 (400/400) | ≥ 0.90 — met |
+Escalation over positives | 0.2950 (118/400) | ≤ 0.40 — met |
+Top-1 accuracy | 0.9650 (386/400) | not a constraint |
+
+Best cell: fuzzy 0.30, accept floor 0.70, margin 0.20, candidate floor
+0.10. Across the grid the rate ranged 0.0754 to 0.2237. The interval's
+lower bound sits above the limit, so this is a clear failure, not a
+borderline pass.
+
+**Why it failed.** Every false strong claim was a negative event, and all
+of them were cross-project negatives: 23 of the split's 96. No positive
+presented as a strong candidate had an incorrect leader, and all 100
+off-schedule and all 4 textless negatives escalated correctly. Retrieval
+is strong; rejecting negatives is what fails. Matching weighs text against
+the current project's candidates and does not establish whether the report
+describes work in that project, so a similar activity in another project
+can rank as a strong match. No grid threshold separates those cases
+because the similarity is genuine and only the project of origin is wrong.
+
+**Decision taken: accept and document the limitation for v1.0.** The
+acceptance criteria were not weakened, cross-project negatives were not
+removed, no rule was added to suppress the 23 cases, and the best-scoring
+configuration was not selected or approved. `planbridge-matcher-1` stays
+**provisional** and must not be called evaluation-approved. The full
+recorded result and its interpretation are in the contract, section 5,
+"Recorded development selection result".
+
+**The held-out split has not been generated, read or inspected.** Seed
+`20261102` and partition B remain untouched, as the contract requires when
+no configuration qualifies.
+
+Runtime for the full search: generation 0.011 s, precompute 0.589 s
+(11,920 pairs), evaluation 55.104 s for 420 configurations at 0.131 s
+each, total 55.704 s. The report is regenerable and is not committed:
+
+```bash
+cd backend && .venv/Scripts/python.exe -m evaluation.development_search
+```
 
 ### 2.6 Database tables, models and migrations
 
@@ -212,11 +271,15 @@ configured environment.
 # default test suite (excludes the slow grid matrix)
 backend/.venv/Scripts/python.exe -m pytest -q -m "not slow"
 
-# the slow 420-configuration equivalence matrix
+# the slow tests: the 420-cell equivalence matrix and the full-grid
+# development search, which runs twice to prove determinism
 backend/.venv/Scripts/python.exe -m pytest -q -m slow
 
 # PostgreSQL integration tests; --require-db turns a skip into a failure
 backend/.venv/Scripts/python.exe -m pytest --require-db -m integration -q
+
+# the full development search report, ~56 s (run from backend/)
+cd backend && .venv/Scripts/python.exe -m evaluation.development_search
 
 # everything
 backend/.venv/Scripts/python.exe -m pytest -q
@@ -238,11 +301,13 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-347 tests across 18 files.
+435 tests across 20 files.
 
 | File | Tests |
 |---|---|
 `test_matching.py` | 48 |
+`test_metrics.py` | 44 |
+`test_development_search.py` | 44 |
 `test_synthetic_dataset.py` | 40 |
 `test_matching_routing.py` | 35 |
 `test_evidence_cache.py` | 30 |
@@ -261,17 +326,25 @@ truncate or reset the development database as part of a test.
 `test_configuration.py` | 3 |
 `test_health.py` | 1 |
 
-### Actual results, run at commit `b80ae64`
+### Actual results, run at commit `b4644e0`
 
 ```
-pytest -q -m "not slow"                      345 passed, 2 deselected in 19.33s
-pytest -q -m slow                            2 passed, 345 deselected in 20.29s
-pytest --require-db -m integration -q        39 passed, 308 deselected in 5.09s
-pytest -q                                    347 passed in 38.15s
+pytest -q -m "not slow"                      432 passed, 3 deselected in 61.01s
+pytest -q -m slow                            3 passed, 432 deselected in 209.07s
+pytest --require-db -m integration -q        39 passed, 396 deselected in 8.15s
+pytest -q                                    435 passed in 250.91s
 ```
 
 Zero failures, zero skips, zero errors. The default suite passes from both
 the repository root and `backend/`.
+
+The timings above are slower than the figures recorded at `b80ae64`
+(19.33 s for the default suite) on the same machine. Part is real — the
+slow suite now runs the full 420-cell search twice for its determinism
+check — but the default suite measured 56.45 s even with the new test
+files excluded, so most of the difference is machine conditions, not a
+regression. Treat these numbers as this machine on this day, not a
+benchmark.
 
 ### Test design worth preserving
 
@@ -301,11 +374,12 @@ the repository root and `backend/`.
 2. **The slow matrix samples 20 of 600 events** against all 420
    configurations, chosen deterministically (`events[::30][:20]`). All 600
    would cost roughly 366 s.
-3. **The provisional candidate floor of 0.15 sits inside the scoring noise.**
-   Measured: unrelated text scores fuzzy ~0.30–0.36, so combined ~0.15–0.18
-   at equal weights. The floor will prune little at that value, and the
-   grid's maximum of 0.20 is only just clear of it. Recorded in a test, not
-   acted on; development selection must measure it.
+3. **The candidate floor is inert across the whole grid — now measured.**
+   Every cell's metrics are identical at floors 0.10, 0.15 and 0.20, so the
+   floor pruned nothing at any grid value and pruning loss was 0. This
+   confirms the earlier prediction: unrelated text scores fuzzy ~0.30–0.36,
+   so combined ~0.15–0.18 at equal weights, inside the scoring noise.
+   Recorded, not acted on.
 4. **`import_progress_reports` has an unlocked read-then-write** in its
    cross-upload duplicate query. Benign by design — duplicate flags never
    gate an insert, so the worst case is a lost diagnostic, not corrupt data.
@@ -314,19 +388,36 @@ the repository root and `backend/`.
    There is no CI configuration at all.
 6. **The prerequisite skip/fail policy is tested at the function boundary**,
    not by a subprocess run against a genuinely broken database.
+7. **No configuration qualified in development selection, so the matcher is
+   unvalidated.** `planbridge-matcher-1` is provisional and is not
+   evaluation-approved. All 420 cells failed the false-strong-match rate;
+   the best was 0.0754 against a limit of 0.05. See section 2.5.1.
+8. **Matching cannot tell whether a report describes work in the current
+   project.** Every false strong claim came from a cross-project negative.
+   This is the accepted v1.0 limitation, not a defect to be patched: a
+   strong match is a recommendation for review, never authorization. Any
+   project-origin verification is a design change requiring its own
+   requirement and its own held-out evaluation.
+9. **The held-out evaluation cannot run** until a configuration qualifies
+   and is frozen under a new matcher version. Seed `20261102` and partition
+   B are untouched. The MVP's held-out criterion is therefore unmet.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `b80ae64`.
+- **Branch:** `main`. **Latest commit:** `b4644e0`, plus this
+  documentation commit.
 - **Working tree:** clean, including untracked files.
-- **`origin/main` is at `29723ea`; `main` is 10 commits ahead and
+- **`origin/main` is at `29723ea`; `main` is 14 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
 
 Unpushed commits, newest first:
 
 ```
+b4644e0 feat: implement development matching evaluation and selection
+da90962 feat: implement synthetic evaluation metrics
+196ec81 docs: record current progress and handoff state
 b80ae64 feat: add cached matching evidence for evaluation
 eab03ab feat: add deterministic synthetic evaluation dataset
 f18ab70 refactor: extract reusable matching result assembly
@@ -352,10 +443,8 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-`backend/evaluation/metrics.py` | not written |
-`backend/evaluation/development_search.py` | not written |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **must not run** until a configuration qualifies and is frozen |
+Held-out evaluation | **must not run**: no configuration qualified, so none is frozen |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -363,55 +452,45 @@ FastAPI endpoints beyond `/health` | not started |
 React + Vite + TypeScript frontend | not started |
 End-to-end testing | not started |
 
-### The exact next step
-
-**Step 4 of the evaluation framework: write `backend/evaluation/metrics.py`.**
-
-The six-step plan, approved earlier, with steps 1–3 done:
+The six-step evaluation plan, with steps 1-5 done:
 
 1. ~~Extract `assemble_result()`~~ — done, `f18ab70`
 2. ~~`synthetic_dataset.py`~~ — done, `eab03ab`
 3. ~~`evidence.py`~~ — done, `b80ae64`
-4. **`metrics.py`** — denominators and statistical calculations ← next
-5. `development_search.py` — all 420 configurations and the selection rule
-6. `benchmark.py` — runtime and memory
+4. ~~`metrics.py`~~ — done, `da90962`
+5. ~~`development_search.py`~~ — done, `b4644e0`. **Ran; no configuration
+   qualified.** See section 2.5.1.
+6. `benchmark.py` — runtime and memory. Not written.
 
-`metrics.py` must implement, exactly as the contract defines them:
+### The exact next step
 
-- **Top-1 accuracy** — positives whose leading candidate is the true
-  activity, over all positives.
-- **Stored-candidate recall** — positives whose true activity appears among
-  the candidates retained for review, including any identifier row, over
-  all positives. This is the operational acceptance criterion.
-- **Scored recall at 5 and at 3** — diagnostic only.
-- **Pruning loss** — positives whose truth was in the leading five but is
-  not retained, over positives whose truth was in the leading five.
-- **False-strong-match rate** — events presented as a single strong
-  candidate whose leader is not the true activity, over **all events
-  presented as a single strong candidate**. A negative presented as a strong
-  candidate counts as a false strong match.
-- **Claim volume guard** — at least 100 strong-match claims is a hard
-  minimum, 300 the target. Below the minimum the criterion is reported
-  insufficient and **fails**; it is never a pass.
-- **Interval reporting** — the false-strong-match rate is reported as the
-  point estimate, a **95% Wilson score interval**, and the claim
-  denominator.
-- **Escalation rate** — positives not presented as a single strong
-  candidate, over all positives. Escalation over all events is a diagnostic,
-  because a negative that escalates is behaving correctly.
-- **Negative strong-claim rate** — negatives presented as a single strong
-  candidate, over all negatives. Diagnostic.
-- An event with no computable leading candidate still counts in the positive
-  denominators as a retrieval failure; it is never excluded.
-- Textless stress cases count toward the negative denominator and overall
-  escalation, and are reported as a separate diagnostic subgroup.
+**A decision, not code.** Development selection failed and the limitation
+has been accepted and documented for v1.0. Before anything else in the
+evaluation framework proceeds, decide explicitly:
 
-Then step 5 applies the selection constraints — false-strong-match rate
-≤ 0.05, at least 100 claims, stored-candidate recall ≥ 0.90, escalation over
-positives ≤ 0.40 — and the tie-break: maximize top-1 accuracy, then lower
-escalation, lower fuzzy weight, lower accept floor, lower margin, lower
-candidate floor. If no configuration qualifies, report that and **do not
-relax any target, and do not generate the held-out set.**
+> Is the current matcher a provisional ranking mechanism for v1.0, whose
+> strong matches are recommendations a human must approve, or does a future
+> version require project-origin verification so that it can make strong
+> claims safely?
+
+That decision must precede any held-out evaluation. It is a scope and
+requirements question, not an implementation detail, and it is the user's
+to make.
+
+Whichever way it goes, these remain true:
+
+- The held-out set is not generated and not inspected. A design change
+  requires a new held-out split from a new seed, with criteria
+  pre-registered before that run.
+- No threshold, constraint or grid value may be relaxed to obtain a pass.
+- `planbridge-matcher-1` stays provisional until a configuration qualifies
+  and is registered under a new version.
+
+Once that decision is recorded, the remaining v1.0 work is the review
+workflow, the approval transaction and audit trail, the progress
+summaries, the FastAPI endpoints and the frontend — none of which is
+blocked by the selection result, because every outcome already requires
+human approval.
 
 ---
 
@@ -440,8 +519,38 @@ relax any target, and do not generate the held-out set.**
   stored score of zero on an identifier-only row means no similarity was
   computed.
 
+### The selection-round decision, 2026-10-30
+
+**A failed selection round is still a successful evaluation.** It
+established a real boundary: text similarity cannot reliably distinguish an
+activity in the current project from a semantically similar activity in
+another project. That is a finding about the system, not a reason to weaken
+the acceptance criteria, and lowering the limit would not fix the
+underlying cause — it would only make the matcher more conservative while
+still letting these cases through.
+
+The decision is to accept and document the limitation for v1.0 and to leave
+the matching design unchanged. What the system still does is unaffected:
+ingestion preserves original text and provenance, extraction and ranking
+stay deterministic and explainable, human review is required, and only an
+explicitly approved change reaches the schedule. The benchmark measures
+whether the matcher may make strong claims on its own, not whether the
+human-reviewed workflow is useful.
+
 ### Rejected approaches, and why
 
+- **Lowering the false-strong-match limit, or any other criterion, to
+  obtain a pass** — rejected. The criteria were pre-registered precisely so
+  that a failure could not be negotiated away after the fact.
+- **Removing cross-project negatives from the evaluation** — rejected; they
+  are the cases that exposed the limitation, so deleting them would hide
+  the finding rather than address it.
+- **A special rule to suppress the 23 failing cases** — rejected; it would
+  be fitted to this dataset and would not generalize. Project-origin
+  verification, if it is wanted, needs its own stated requirement and its
+  own independent evaluation.
+- **Selecting the best-scoring configuration and calling it approved** —
+  rejected; no configuration qualified, so none is approved.
 - **A unique constraint on report text** — rejected; a report may
   legitimately restate a statement, and segmentation gives identical lines
   identical text.
@@ -524,8 +633,13 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **Continue from the exact unfinished step:**
-   `backend/evaluation/metrics.py`, as specified in section 6.
+6. **Do not start the next step before the open decision is made.**
+   Development selection failed and the limitation is accepted and
+   documented. Section 6 states the decision that must come first: whether
+   the matcher is a provisional ranking mechanism for v1.0 or whether a
+   future version needs project-origin verification. Do not generate the
+   held-out set, do not relax a criterion, and do not change the matcher to
+   improve the benchmark.
 7. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
