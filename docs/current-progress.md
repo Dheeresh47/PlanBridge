@@ -452,7 +452,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided and fully specified; no code** — policy, evidence and persistence, per-state behaviour, review interaction, the correction workflow and the project identifier are all frozen in the contract. Authorization, the applied-update reversal workflow, source correction, identifier change, and its evaluation are undefined. No code, no migration |
+Project-origin gate | **design complete; no code** — policy, evidence and persistence, per-state behaviour, review interaction, correction, the project identifier and the pre-registered evaluation are all frozen in the contract. Authorization, applied-update reversal, source correction and identifier change stay undefined and off the critical path. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -474,11 +474,26 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-**Specify the project-origin gate. Do not implement it yet, and do not
-generate any evaluation dataset.**
+**The gate's design is complete and its evaluation criteria are
+pre-registered. The next step is implementation, in the order the contract's
+protocol fixes.** Nothing below may be reordered to get a result sooner:
 
-The decision that was open is now made and recorded in the contract, in
-section 5, "Project-origin verification policy":
+1. Implement the gate: the migration, the computed state, the admission
+   decision, the review and correction operations.
+2. Extend the generator with the report layer and origin evidence, and the
+   metrics and search to match.
+3. Generate the development split under seed `20261103` and run the
+   development search over the unchanged 420-cell grid.
+4. Only if a configuration qualifies, freeze it under a new matcher version
+   and commit it.
+5. Only then generate the held-out split under seed `20261104` and run it
+   once.
+
+A failing held-out run is reported as a failure with its error cases, never
+rerun against the same data.
+
+The decision behind all of it is recorded in the contract, in section 5,
+"Project-origin verification policy":
 
 > PlanBridge v1.0 retains the existing matcher as a provisional
 > activity-ranking component. Project-origin verification is a separate
@@ -644,14 +659,65 @@ section 5, "Project external identifier" — design only:
   authorization; and where the target project has no identifier the file's
   value is reported but **not adopted**.
 
-Still undefined, and to be specified before any code:
+**The gate's evaluation is specified and its criteria pre-registered**, in
+the contract, section 5, "Evaluating the origin gate" — written before the
+generator changes and before any dataset exists, so the criteria cannot be
+fitted to a result:
 
-1. How the synthetic evaluation generates and measures origin evidence.
-2. The revised evaluation criteria, pre-registered before any run.
-3. Who is authorized to assert, to correct, and to create a project; the
-   reversal workflow for an applied update; the source-correction path for
-   a report whose own metadata is wrong; and the workflow for changing or
-   late-setting a project identifier.
+- **The gate adds no configuration, so there is nothing new to select.**
+  It is deterministic logic over source metadata: given the evidence,
+  exactly one state follows. The development search keeps the same 420-cell
+  matching grid and simply evaluates it over the events the gate admits.
+  The gate's correctness is a matter of exhaustive unit tests, not a
+  measured rate.
+- **Two independent truths per report:** does it belong to the project
+  (origin), and does the event correspond to a planned activity (matching).
+  An **off-schedule negative is origin-true** — the report does belong, the
+  work just isn't planned — so a gate that blocked it would be
+  malfunctioning. Only cross-project negatives are origin-false.
+- **A report layer, one event per report**, because origin is decided per
+  report. The cost is stated: the multi-event withheld-observation path
+  stays covered by unit tests alone.
+- **Pre-registered proportions.** 80% of projects get an `external_id`, so
+  the not-comparable path is exercised. Origin-true reports: 55% name the
+  right code, 40% nothing, 5% a wrong existing code (**legitimate work
+  wrongly blocked** — a cost the evaluation must show). Cross-project
+  negatives: 50% name the project they describe, 35% nothing, and **15%
+  name the selected project's code** — the case the gate cannot detect,
+  generated on purpose so it is measured rather than assumed away.
+- **Human confirmation is not simulated, and must not be.** Any figure for
+  reviewer accuracy would be an invention. Held reports are counted and
+  excluded from matching metrics, never scored, and where they would change
+  a conclusion the result is an **envelope** — computed as if none were
+  confirmed and as if all were — with a criterion met only across the whole
+  envelope.
+- **Criterion versus characterization, which is the heart of it.** Because
+  the gate is deterministic, the false-verified, wrongly-blocked and hold
+  rates are set by the generated distribution, not by implementation
+  quality. A threshold on them would test the generator. They are reported
+  as characterization with their proportions stated, and what they
+  establish is the gate's **ceiling**: it cannot detect a foreign report
+  carrying the selected project's code, and no synthetic threshold changes
+  that.
+- **Criteria:** gate classification exactness exactly 1.0 (a mismatch is a
+  bug and fails the run); FSMR ≤ 0.05 with ≥100 claims and the Wilson
+  interval; stored-candidate recall ≥ 0.90; escalation ≤ 0.40 — the last
+  three over **verified-origin** events with every denominator restated,
+  and each met across the whole envelope. The 0.05 limit is unchanged and
+  the selection rule is unchanged.
+- **New seeds and raised minimums:** development `20261103` partition A,
+  held-out `20261104` partition B; at least 30 projects, 600 activities,
+  700 positives, 350 negatives, 1050 events. The increase is forced by the
+  gate — only ~55% of positives reach the matcher, so the 300-claim target
+  would otherwise be unreachable. **`20261102` is retired ungenerated and
+  uninspected.**
+
+Still undefined, and deliberately out of the gate's critical path:
+
+1. Who is authorized to assert, to correct, and to create a project.
+2. The reversal workflow for an applied update.
+3. The source-correction path for a report whose own metadata is wrong.
+4. The workflow for changing or late-setting a project identifier.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.

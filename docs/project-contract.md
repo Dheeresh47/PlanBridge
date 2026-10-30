@@ -1191,6 +1191,238 @@ The project-creation interface itself, including who may create a project;
 and the workflow for changing or late-setting an identifier, which stays
 undefined and which v1.0 does not provide.
 
+### Evaluating the origin gate
+
+**Specified 2026-10-30. Pre-registered before any run; not implemented.**
+
+This section defines how the synthetic evaluation generates origin
+evidence, what it measures, and the revised criteria. It is written before
+the generator changes and before any dataset exists, so that the criteria
+cannot be fitted to a result.
+
+#### The gate adds no configuration, so there is nothing new to select
+
+The matcher has weights and thresholds, which is why it needed a selection
+round. **The gate has none.** It is deterministic logic over source
+metadata and a single assertion: given the evidence, exactly one state
+follows, and there is no parameter to search.
+
+Three consequences:
+
+- The development search is unchanged in purpose and in grid. It still
+  searches the same 420 matching configurations; it simply evaluates them
+  over the events the gate admits.
+- The gate's own correctness is a matter of exhaustive unit tests over its
+  five-step rule, not of a measured rate on a dataset. A misclassification
+  is a bug, not a tuning outcome.
+- What the dataset measures about the gate is its **consequence** at system
+  level and its **operational cost**, not its accuracy as if it were a
+  classifier being trained.
+
+#### Two independent truths
+
+The dataset must carry two truths per report, because the gate and the
+matcher answer different questions:
+
+- **Origin truth:** does the report belong to the selected project?
+- **Matching truth:** does the event correspond to a planned activity in
+  that project?
+
+These are independent, and conflating them is the mistake this section
+exists to prevent. A cross-project negative is origin-false. An
+off-schedule negative is **origin-true** and matching-false: the report
+does belong to the project, the work it describes simply is not a planned
+activity. A gate that blocked off-schedule negatives would be malfunctioning,
+not helping.
+
+#### A report layer, with one event per report
+
+Origin is a property of a report, so the generator gains a report layer.
+Each report carries its provenance, its origin truth and its reported
+project identifier.
+
+In v1.0 each generated report yields exactly one event. The simplification
+is deliberate: origin is decided per report, so multi-event reports add no
+origin evidence, and one event per report keeps the report and event
+denominators equal and therefore readable. Its cost is stated: a
+single-event report is exactly the case where extraction *does* attach
+report-level observations, so the multi-event withheld-observation path
+stays covered by unit tests alone, as it is today.
+
+#### Project identifiers in the dataset
+
+- A fixed proportion of projects, **80 per cent**, are generated with an
+  `external_id`; the remaining 20 per cent have none. Without that minority
+  the `project_identifier_not_comparable` path would never be exercised.
+- Project identifiers are drawn from the split's own vocabulary partition,
+  and the generator asserts that no normalized project identifier occurs in
+  both splits, alongside the existing assertion for activity names.
+- A reserved prefix marks a project code that no project holds, mirroring
+  the existing reserved prefix for non-existent activity identifiers.
+
+#### Reported project identifier distribution
+
+Fixed before any run, per report, by origin truth. Realized integer counts
+are reported, never assumed, as the existing parameters already require.
+
+Reports that **do** belong to the selected project — positives and
+off-schedule negatives alike, since both are origin-true:
+
+- 55 per cent name the project's own code.
+- 40 per cent name nothing.
+- 5 per cent name a different existing project's code, modelling a filing
+  or transcription error. These become `conflict` and are **legitimate work
+  wrongly blocked**, which is a cost the evaluation must show.
+
+Reports that do **not** belong to the selected project, the cross-project
+negatives:
+
+- 50 per cent name the project they actually describe, so the gate sees a
+  conflict and blocks them correctly.
+- 35 per cent name nothing, so they are held as `unverified` rather than
+  blocked on evidence.
+- **15 per cent name the selected project's own code** despite describing
+  another project's work. This is the dangerous case the gate cannot
+  detect, and it is generated on purpose so that it is measured rather than
+  assumed away.
+- A share of the first group names a code no project holds, recorded as its
+  own generator kind for diagnostics. It still computes to `conflict`,
+  because it differs from the selected project, so it needs no new state.
+
+#### Human confirmation is not simulated
+
+**The evaluation does not model reviewer behaviour, and must not.** Any
+figure for how often a reviewer confirms correctly would be an invention,
+not a measurement, and reporting it beside measured quantities would lend
+it their credibility.
+
+Therefore:
+
+- An `unverified` report is reported as **held**, counted, and excluded
+  from the matching metrics. It is never scored as correct or incorrect.
+- Where held reports would change a conclusion, the result is reported as
+  an **envelope rather than a point estimate**: the metric computed as if
+  no held report were ever confirmed, and as if every held report were
+  confirmed correctly. A criterion is met only if it is met across the
+  whole envelope. A conclusion that holds only under the optimistic end is
+  reported as not established.
+
+#### Gate metrics and their denominators
+
+- **Gate classification exactness:** reports whose computed state equals
+  the state their evidence determines, over all reports. Expected to be
+  1.0, because the rule is deterministic.
+- **False-verified rate:** reports computed `verified` that do not belong
+  to the selected project, over all reports computed `verified`. The
+  headline consequence metric.
+- **Wrongly-blocked rate:** origin-true reports computed `conflict`, over
+  all origin-true reports.
+- **Hold rate:** reports computed `unverified`, over all reports. The
+  operational cost: a gate that holds everything is useless even when it is
+  never wrong.
+- **Not-comparable rate:** reports whose identifier could not be compared
+  because the project has no `external_id`, over reports supplying an
+  identifier. Diagnostic.
+- Every matching metric already defined is recomputed **over events whose
+  report is `verified`**, with every denominator restated. A denominator
+  that changed meaning is never compared against a figure from the
+  pre-gate run.
+
+#### What is a criterion, and what is only characterization
+
+This distinction is the heart of this section.
+
+The gate is deterministic logic, so the false-verified, wrongly-blocked and
+hold rates are determined almost entirely by **the generated distribution**
+above, not by the quality of the implementation. A threshold on them would
+test the generator, not the system, and passing it would mean only that the
+proportions had been chosen conveniently.
+
+They are therefore reported as **characterization**, with their
+denominators and their generated proportions stated alongside, and they are
+**not** pass/fail criteria. What they establish is the gate's ceiling: the
+gate cannot detect a foreign report that carries the selected project's
+code, and no threshold on synthetic data changes that. Stating the ceiling
+is the honest result; dressing it as a passed criterion would not be.
+
+The criteria below are the things the implementation actually controls.
+
+#### Revised pre-registered criteria
+
+A configuration qualifies only if all of:
+
+1. **Gate classification exactness is exactly 1.0.** Any report whose
+   computed state differs from the state its evidence determines is a bug
+   and fails the run outright.
+2. **False-strong-match rate at or below 0.05**, over strong claims among
+   verified-origin events, with at least 100 claims as a hard minimum and
+   300 as the target, reported with its 95 per cent Wilson interval. The
+   limit is unchanged from the original criteria.
+3. **Stored-candidate recall at or above 0.90**, over verified-origin
+   positives.
+4. **Escalation at or below 0.40**, over verified-origin positives.
+5. Each of 2 to 4 met **across the whole held-report envelope**, not only
+   at its pessimistic end.
+
+The selection rule among qualifying configurations is unchanged: maximize
+top-1 accuracy, then lower escalation, lower fuzzy weight, lower accept
+floor, lower margin, lower candidate floor.
+
+If no configuration qualifies, the outcome is reported exactly as the
+previous round was: no configuration selected, no constraint relaxed, and
+no held-out set generated.
+
+#### Dataset sizes, seeds and leakage
+
+- **New seeds, pre-registered:** `20261103` for development under
+  partition A, `20261104` for held-out under partition B. The earlier seeds
+  `20261101` and `20261102` are retired for this purpose: a revised design
+  is evaluated against new splits, and `20261102` remains ungenerated and
+  uninspected.
+- **Minimum sizes, raised:** at least 30 projects, 600 activities, 700
+  positives, 350 negatives and 1050 events per split. The increase is
+  required by the gate: only verified-origin events reach the matcher, so
+  roughly 55 per cent of positives are available for the matching metrics,
+  and the 300-claim target would otherwise be unreachable. Sizes are fixed
+  before any run.
+- Splitting by project, the disjoint-vocabulary partition, the assertion of
+  no shared normalized activity name, and the rule that generated datasets
+  are not committed all carry over unchanged, extended by the assertion
+  that no normalized project identifier is shared between splits.
+- Both runs report report, event, positive, negative, verified, held,
+  blocked and strong-claim counts, every denominator, and whether each
+  criterion was assessable. Insufficient evidence is reported as
+  insufficient and failing, never as a pass.
+
+#### One assembly path, extended
+
+The evaluation computes origin states through the same code as production,
+exactly as it already ranks and routes through the production matcher. It
+may cache component scores, which do not depend on the configuration, but
+it carries no second copy of the five-step state rule, the comparison
+normalization or the gate's admission decision. Equivalence is asserted
+over complete results.
+
+#### Protocol
+
+1. Update this contract first; this section is that update.
+2. Implement the gate and extend the generator, metrics and search.
+3. Generate the development split under seed `20261103` and run the
+   development search over the unchanged 420-cell grid.
+4. Only if a configuration qualifies, freeze it under a new matcher
+   version and commit it.
+5. Only then generate the held-out split under seed `20261104` and run it
+   once.
+6. A failing held-out run is reported as a failure with its error cases. It
+   is not rerun against the same data, and its results never select a
+   configuration or revise these criteria.
+
+#### Not specified here
+
+The generator's phrasing for project names and codes; the report layer's
+field names; and how the envelope is presented in the report output. None
+of them changes a criterion or a denominator.
+
 Evaluation implications:
 
 - The failed development result must not be reused as evidence that this
@@ -1385,6 +1617,12 @@ Evaluation metrics and their denominators:
 
 Dataset adequacy and leakage:
 
+The seeds and minimum sizes in this subsection are those of the original,
+ungated evaluation, whose development round ran and failed. They are kept
+as the record of that round. A gated evaluation uses the new seeds and
+raised minimums pre-registered in "Evaluating the origin gate", and those
+supersede the figures here for any future run.
+
 - Development and held-out sets are generated deterministically from
   recorded seeds: `20261101` for development and `20261102` for held-out.
 - The two sets are split by project, so no project's activities appear in
@@ -1406,6 +1644,13 @@ Dataset adequacy and leakage:
 Generator parameters are fixed before any run. The experiment is made
 deterministic, measurable and reproducible before its results are seen; it
 is never adjusted to obtain a better result.
+
+The parameters below are those of the original, ungated evaluation. They
+remain in force for everything the gate does not change, and the seeds,
+minimum sizes and origin-evidence proportions pre-registered in
+"Evaluating the origin gate" supersede them where the two differ. The
+partition mechanism itself is unchanged: development draws from partition
+A, held-out from partition B, under whichever seeds the run uses.
 
 - **Vocabulary partition:** the phrase vocabulary and the templates built
   from it are partitioned deterministically into two disjoint parts.
@@ -1501,12 +1746,12 @@ against the development split alone.
   failing cases, and the best-scoring configuration was not selected. The
   held-out split has not been generated, read or inspected; seed
   `20261102` and partition B remain untouched.
-- **Permitted responses, undecided:** accepting and documenting the
-  limitation for v1.0, or changing the design and evaluating it against a
-  new held-out split from a new seed with criteria pre-registered before
-  that run. Either way, whether the matcher is a provisional ranking
-  mechanism for v1.0 or requires project-origin verification is a
-  decision that must precede any held-out evaluation.
+- **Response, since decided:** the limitation was accepted and documented
+  for v1.0, and project-origin verification was adopted as a separate
+  prerequisite rather than a change to the matcher. The gate's design and
+  its pre-registered evaluation are specified earlier in this section. This
+  result stands as the record of the ungated round and is never reused as
+  evidence about the gated design.
 - **Candidate floor measured as inert:** every cell's metrics were
   identical at candidate floors 0.10, 0.15 and 0.20. The floor pruned
   nothing at any grid value, which confirms that it sits inside the
