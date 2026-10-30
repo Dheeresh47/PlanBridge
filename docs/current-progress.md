@@ -218,6 +218,13 @@ Two migrations, both applied; head is `0e8b1dbb8b0e`:
 component scores, the combined score, explanation, rank and matcher version,
 and routing is recomputed rather than persisted.
 
+The project-origin gate changes that: it requires `projects.external_id`,
+`progress_reports.reported_project_id` and a new `origin_assertions` table.
+That migration is **specified but not written** — see the contract, section
+5, "Origin evidence representation and persistence". It will be the first
+migration since `0e8b1dbb8b0e`, and every addition is nullable or new, so
+no existing row changes meaning except to read as `unverified`.
+
 ### 2.7 API endpoints
 
 **One endpoint exists.** `GET /health` in `backend/app/main.py` returns
@@ -444,7 +451,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided, specified only in part** — the policy is frozen in the contract; representation, persistence, per-state behaviour and its evaluation are undefined, and no code exists |
+Project-origin gate | **decided and specified; no code** — the policy, and the representation and persistence of origin evidence, are frozen in the contract. Per-state behaviour, the review interaction, the correction workflow and its evaluation are undefined. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -485,14 +492,41 @@ explicit project identifier in the imported report, or from a reviewer's
 explicit confirmation — never from similarity, activity names or the
 best-scoring candidate.
 
-What the contract leaves undefined on purpose, and what must therefore be
-specified next, before any code:
+**Evidence and persistence are now specified** in the contract, section 5,
+"Origin evidence representation and persistence" — design only, with no
+code and no migration written. In short:
 
-1. How origin evidence is represented and persisted.
-2. The behaviour and review interaction for each of the three states.
-3. How the synthetic evaluation exercises origin verification alongside
-   activity matching.
-4. The revised evaluation criteria, pre-registered before any run.
+- **`Project` gains `external_id`**, optional and unique when present.
+  Without it there is nothing to compare a report's identifier against: a
+  project currently has only `id`, `name`, `description` and `created_at`.
+  Where it is absent the state is `unverified` with a recorded reason,
+  never `verified` and never `conflict`.
+- **`ProgressReport` gains `reported_project_id`**, stored exactly as read,
+  imported through the existing three-state mapping under the default
+  column name `project_id`. An observation, not an instruction.
+- **A new `origin_assertions` table** holds a reviewer's confirmation or
+  rejection: one per report, append-only, with reviewer and timestamp. A
+  mistaken assertion is corrected through a separately defined workflow,
+  never overwritten — the same refusal policy as re-extraction.
+- **The state is computed, not stored**, from the observation, the
+  project's identifier and the single assertion, by a five-step ordered
+  rule. No `origin_state` column exists, for the same reason routing is
+  recomputed: a stored copy could drift from its evidence.
+- **Source evidence outranks human confirmation, and a conflict is not
+  overridable in v1.0.** A confirmation recorded against conflicting source
+  metadata is reported as such rather than resolving it.
+- **One migration**, the first since `0e8b1dbb8b0e`. Every addition is
+  nullable or new, so every already-imported report reads as `unverified`
+  and nothing becomes silently verified.
+
+Still undefined, and to be specified before any code:
+
+1. The behaviour of matching and routing in each of the three states.
+2. The review interaction for each state.
+3. The correction workflow for a mistaken assertion.
+4. How a project acquires an `external_id` during import.
+5. How the synthetic evaluation generates and measures origin evidence.
+6. The revised evaluation criteria, pre-registered before any run.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.
@@ -588,6 +622,14 @@ confirmation, never from similarity or the best-scoring candidate.
 **Nothing is implemented.** This is a frozen design decision recorded ahead
 of implementation and ahead of any new evaluation dataset, which is the
 order this project works in.
+
+Evidence and persistence were specified on the same day, and three of those
+choices are worth restating because they follow existing precedent rather
+than inventing a pattern: the origin state is **computed, not stored**, as
+routing already is; a reviewer's assertion is **one per report and
+append-only**, as re-extraction is refused rather than redone; and an
+uncomparable identifier yields **`unverified`, not `conflict`**, as an
+unavailable score is never read as a measured zero.
 
 ### Rejected approaches, and why
 

@@ -46,6 +46,11 @@ Initial fields:
 - description: optional description
 - created_at: creation timestamp
 
+Specified but not implemented: `external_id`, an optional identifier from
+the source schedule, unique across projects when present. It exists so a
+report's reported project identifier has something to be compared against.
+See "Origin evidence representation and persistence" in section 5.
+
 ### 3.2 PlannedActivity
 
 Represents an activity imported from the project schedule.
@@ -84,6 +89,12 @@ Initial fields:
 - source_format: CSV or XLSX
 - source_row: source row or record reference when applicable
 - imported_at: import timestamp
+
+Specified but not implemented: `reported_project_id`, the project
+identifier the report supplied, optional and stored exactly as read. It is
+an observation, not an instruction, and the importer never derives an
+origin state from it. See "Origin evidence representation and persistence"
+in section 5.
 
 The original text is the evidence used to derive progress events.
 Normalization and extraction must not destroy or replace that evidence.
@@ -286,6 +297,9 @@ import error reporting must be handled explicitly during implementation.
   is a read error naming the available columns. An explicitly mapped field is
   therefore never silently imported as missing values. The documented default
   column names are `text`, `activity_id`, `status`, `progress`, `date`.
+  Specified but not implemented: `project_id`, carrying the reported project
+  identifier, as a sixth optional field under the same three states. See
+  "Origin evidence representation and persistence" in section 5.
 - **Unmapped source columns:** Columns the mapping does not name are ignored
   rather than rejected, because reports carry fields the system does not use.
 - **Unmapped fields:** An unmapped optional field is unknown for every row
@@ -517,9 +531,180 @@ Rules:
   an actionable match, never an authorization for a schedule update. Every
   applied update still requires human approval.
 
-Representation, persistence and the review interaction for each state are
-not defined here. They must be specified before implementation, under this
-project's existing practice of documenting policy before writing code.
+The review interaction for each state, and what matching and routing do in
+each state, are not defined here. They must be specified before
+implementation, under this project's existing practice of documenting
+policy before writing code. Representation and persistence are specified
+immediately below.
+
+### Origin evidence representation and persistence
+
+**Specified 2026-10-30. Design only; not implemented, and no migration has
+been written.**
+
+This section defines how origin evidence is represented and stored. It
+does not define what matching, routing or the review interface do with an
+origin state; that behaviour is specified separately.
+
+#### Projects need an external identifier
+
+A report's source names a project by a human-facing code, not by an
+internal UUID, so there is currently nothing to compare it against:
+`Project` carries `id`, `name`, `description` and `created_at` only.
+
+- `Project` gains `external_id`: an optional identifier from the source
+  schedule, matching the role `external_id` already plays on
+  `PlannedActivity`.
+- When set, it is unique across projects under the normalization below. An
+  identifier naming two projects verifies neither.
+- It is optional, because a project may be created without a source code.
+  Where the selected project has no `external_id`, a reported project
+  identifier **cannot be compared**. That evidence is unusable, and the
+  origin state is `unverified` with the reason recorded. It is never
+  `verified`, and never `conflict`: an absent basis for comparison is not
+  evidence of disagreement, exactly as an unavailable score is never read
+  as a measured zero.
+
+#### The reported identifier is an observation
+
+- `ProgressReport` gains `reported_project_id`: the project identifier the
+  report supplied, optional, stored exactly as read without trimming or
+  normalization, like `original_text`. Normalization applies only to a
+  compared copy.
+- It is imported through the existing three-state column mapping, under the
+  default column name `project_id`. Unmapped means unknown for every row,
+  reported in the import summary, and never defaulted.
+- It is an observation, not an instruction, on the same terms as
+  `reported_activity_id`: importing it records what the report said and
+  decides nothing. The importer never computes or stores an origin state.
+- A report imported before this field exists has no reported identifier, so
+  it reads as unknown and its state is `unverified`. Existing rows must
+  never become silently verified by a migration.
+
+#### Human confirmation is an append-only record
+
+A reviewer's confirmation is durable evidence about who established the
+origin and when, so it is persisted rather than recomputed.
+
+A new entity, `OriginAssertion`:
+
+- `id`: internal UUID primary key
+- `report_id`: the report whose origin is asserted
+- `project_id`: the project it is asserted to belong to, which must be the
+  report's own project
+- `basis`: `human_confirmation`, asserting the report belongs to that
+  project, or `human_rejection`, asserting it does not
+- `reviewer`: reviewer identifier
+- `comment`: optional explanation
+- `created_at`: assertion timestamp
+
+Rules:
+
+- **One assertion per report.** `report_id` is unique. A reviewer asserts
+  once, and a mistaken assertion is corrected through a separately defined
+  correction workflow, not by overwriting or deleting the record. This
+  follows the refusal policy already applied to re-extraction: an operation
+  that other records may depend on is refused rather than silently redone.
+- **Append-only.** Assertions are never updated or deleted by ordinary
+  application operations, on the same terms as audit history.
+- **A human assertion never invents evidence.** It records that a person
+  took responsibility for the origin; it does not create source metadata
+  and is not represented as though the report had stated the project.
+
+#### Origin state is computed, not stored
+
+No `origin_state` column exists. The state is derived from the immutable
+observation, the selected project's identifier and the single assertion, by
+the rule below. This follows the existing decision that routing is computed
+rather than persisted: a stored state would be a second copy able to drift
+from the evidence it summarizes.
+
+Evaluated in this order, the first applicable outcome being the state:
+
+1. The report supplied an identifier, the selected project has an
+   `external_id`, and the two differ under normalization → `conflict`,
+   reason `source_identifier_names_another_project`.
+2. The report supplied an identifier, the selected project has an
+   `external_id`, and they are equal → `verified`, basis
+   `source_identifier`.
+3. The report supplied an identifier and the selected project has no
+   `external_id` → `unverified`, reason
+   `project_identifier_not_comparable`.
+4. The report supplied no identifier and an assertion exists → `verified`
+   with basis `human_confirmation`, or `conflict` with reason
+   `reviewer_rejected_origin`, according to the assertion's basis.
+5. Otherwise → `unverified`, reason `no_origin_evidence`.
+
+Consequences of that order:
+
+- **Source evidence is evaluated before human confirmation, and a conflict
+  is not overridable in v1.0.** Where the source names another project, a
+  human confirmation does not make the report `verified`. The conflict
+  stands, and an assertion recorded against it is reported as having been
+  made against conflicting source evidence. Overriding explicit source
+  metadata requires its own defined workflow; v1.0 does not provide one.
+- **The state is reproducible.** The same evidence always yields the same
+  state, and the state of a report is explainable from stored rows alone.
+- Every state still requires human approval before any schedule update. A
+  `verified` origin is a precondition for an actionable match, never an
+  authorization.
+
+#### Normalization for comparison
+
+Identifiers are compared after trimming surrounding whitespace and
+case-folding, the same rule the matcher already applies to reported
+activity identifiers, applied identically to both sides.
+
+Comparison is performed in application code, not in SQL. PostgreSQL
+`lower()` is locale-dependent, so an SQL-side comparison could disagree
+with the Python one and make two code paths reach different states from the
+same rows. This is the reasoning already recorded for cross-upload
+duplicate detection.
+
+#### Audit and transaction behaviour
+
+- Recording a human assertion is a reviewer decision, so it writes one
+  audit record with action `origin_confirmed` or `origin_rejected`, whose
+  before and after values are the computed origin states either side of the
+  assertion.
+- The assertion and its audit record commit in one transaction, or both
+  roll back, on the same terms as an approved update.
+
+#### Concurrency
+
+Recording an assertion is a read followed by a conditional insert, so it
+must be serialized by the database rather than by assumption.
+
+- The report row is locked before the existing-assertion check, so two
+  concurrent attempts cannot both find none and both insert. The lock is
+  per report and must not serialize other reports.
+- The second attempt observes the committed assertion and reports that the
+  origin was already asserted, rather than inserting a second one.
+- The uniqueness constraint on `report_id` is the backstop, not the
+  mechanism.
+- A test for this lock must fail when the lock is removed, and must drive
+  more than one connection, as the existing concurrency rules require.
+
+#### Persistence changes required
+
+Three schema changes, in one migration, which will be the first since
+`0e8b1dbb8b0e`:
+
+- `projects.external_id`: nullable, unique when present.
+- `progress_reports.reported_project_id`: nullable.
+- `origin_assertions`: the new table, with its unique constraint on
+  `report_id` and a foreign key to the report and the project.
+
+Every addition is nullable or new, so existing rows remain valid and every
+already-imported report reads as `unverified`.
+
+#### Not specified here
+
+The per-state behaviour of matching and routing, the review interaction,
+the correction workflow for a mistaken assertion, how a project acquires an
+`external_id` during import, and how the synthetic evaluation generates and
+measures origin evidence. Each must be specified before it is implemented,
+and the revised evaluation criteria must be pre-registered before any run.
 
 Evaluation implications:
 
