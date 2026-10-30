@@ -451,7 +451,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided and specified; no code** — the policy, the representation and persistence of origin evidence, and the per-state behaviour are frozen in the contract. The review interaction, the correction workflow, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
+Project-origin gate | **decided and specified; no code** — the policy, the representation and persistence of origin evidence, the per-state behaviour and the review interaction are frozen in the contract. The correction workflow, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -548,13 +548,41 @@ code and no migration written. In short:
   report held as unverified, and worse, a foreign report reaching verified
   — become the things to measure.
 
+**The review interaction is specified too**, in the contract, section 5,
+"Origin review interaction" — design only:
+
+- **Two reviews with different subjects.** Origin review decides a
+  *report*; activity review decides an *event*. Origin comes first, and an
+  origin assertion is **not** a `ReviewDecision` and must not be stored as
+  one — that would make an origin statement look like a match approval in
+  the audit trail.
+- **A verified source identifier needs no reviewer.** No assertion is
+  written to restate what the source already said.
+- **The reviewer sees** the preserved text, provenance, the reported
+  identifier as read, the project's name and `external_id`, the computed
+  state and its reason, and for a conflict both identifiers side by side.
+- **The reviewer sees no activity-derived evidence** — no ranking, no
+  scores, no suggestions, not even the project's activity list as evidence.
+  The restriction binds the interface, because the matcher cannot be
+  stopped from inferring origin if the interface does it on its behalf.
+- **Three responses:** confirm, reject, or **decline to decide, which
+  writes nothing.** Declining is first-class: a reviewer who cannot tell
+  must be able to leave the report alone rather than record a judgement.
+- **Confirm requires an identified reviewer; reject requires a comment**,
+  because a rejection blocks the report permanently in v1.0.
+- **Confirm is refused at the boundary** where the source already
+  conflicts, not silently ignored.
+- **Confirmation does not run matching**, it makes the report eligible,
+  on the same terms as importing a report not extracting its events.
+- **No bulk confirmation in v1.0** — it invites rubber-stamping, which
+  would make the assertion record worthless exactly where it matters.
+
 Still undefined, and to be specified before any code:
 
-1. The review interaction for each state.
-2. The correction workflow for a mistaken assertion.
-3. How a project acquires an `external_id` during import.
-4. How the synthetic evaluation generates and measures origin evidence.
-5. The revised evaluation criteria, pre-registered before any run.
+1. The correction workflow for a mistaken assertion.
+2. How a project acquires an `external_id` during import.
+3. How the synthetic evaluation generates and measures origin evidence.
+4. The revised evaluation criteria, pre-registered before any run.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.
@@ -667,6 +695,14 @@ list shown while asking a reviewer which project a report belongs to is the
 forbidden similarity inference performed by a human, and it would then be
 recorded as independent confirmation. Blocking only the strong outcome
 would leave that biasing effect in place for no benefit.
+
+The review interaction then made that restriction binding on the interface
+rather than only on the matcher, and added two choices worth noting.
+**Declining to decide writes nothing** — a reviewer who cannot tell leaves
+the report alone, because an absent assertion is an absence of evidence
+rather than a judgement. And **bulk confirmation is deferred**, since
+confirming many reports in one action invites rubber-stamping and would
+hollow out the one record that says a human took responsibility.
 
 ### Rejected approaches, and why
 

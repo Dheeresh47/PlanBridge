@@ -200,6 +200,10 @@ A decision must refer to a valid event and, where applicable, an activity
 belonging to the same project. Rejected or unresolved events must not
 mutate approved schedule data.
 
+A `ReviewDecision` is about an event and its proposed match. A project
+origin assertion is a different record with a different subject and must
+not be stored here. See "Origin review interaction" in section 5.
+
 ### 3.7 AuditRecord
 
 Records review decisions and changes to approved project data.
@@ -531,11 +535,12 @@ Rules:
   an actionable match, never an authorization for a schedule update. Every
   applied update still requires human approval.
 
-The review interaction for each state, and what matching and routing do in
-each state, are not defined here. They must be specified before
-implementation, under this project's existing practice of documenting
-policy before writing code. Representation and persistence are specified
-immediately below.
+The sections that follow specify this policy in detail, in the order they
+were written: how origin evidence is represented and persisted, what the
+system does in each state, and what a reviewer is asked and shown. Each was
+specified before any code, under this project's existing practice of
+documenting policy first. What remains undefined is listed at the end of
+each section.
 
 ### Origin evidence representation and persistence
 
@@ -700,12 +705,12 @@ already-imported report reads as `unverified`.
 
 #### Not specified here
 
-The review interaction, the correction workflow for a mistaken assertion,
-how a project acquires an `external_id` during import, and how the
-synthetic evaluation generates and measures origin evidence. Each must be
-specified before it is implemented, and the revised evaluation criteria
-must be pre-registered before any run. Per-state behaviour is specified
-immediately below.
+The correction workflow for a mistaken assertion, how a project acquires an
+`external_id` during import, and how the synthetic evaluation generates and
+measures origin evidence. Each must be specified before it is implemented,
+and the revised evaluation criteria must be pre-registered before any run.
+Per-state behaviour and the review interaction are specified immediately
+below.
 
 ### Origin gate behaviour
 
@@ -828,6 +833,132 @@ presented as a strong candidate.
 - The false-strong-match requirement stays at 0.05, and the dataset must
   still contain cross-project negatives. The gate is being tested, not
   excused from the test.
+
+### Origin review interaction
+
+**Specified 2026-10-30. Design only; not implemented.**
+
+This section defines what a reviewer is asked, what they are shown, what
+they may do and what is recorded. Defining the interaction does not imply
+any particular interface: the same rules bind an API endpoint, a screen or
+a command.
+
+#### Two reviews, with different subjects
+
+- **Origin review decides a report.** Its subject is a `ProgressReport`,
+  because a report has one origin and one assertion.
+- **Activity review decides an event.** Its subject is a `ProgressEvent`
+  and its proposed match, as the rest of this document already specifies.
+
+Origin review comes first. Where a report's origin is not `verified`, its
+events have no match results, so there is nothing for activity review to
+consider.
+
+**An origin assertion is not a `ReviewDecision` and must not be recorded
+as one.** The two differ in subject, in vocabulary and in consequence: a
+`ReviewDecision` approves, rejects or queries an event's proposed match,
+while an assertion states which project a report belongs to. Recording one
+as the other would make an origin statement look like a match approval in
+the audit trail.
+
+#### No review is needed for a verified source identifier
+
+Where the report supplied an identifier matching the selected project, the
+gate is satisfied by the source metadata alone. No reviewer is asked, no
+assertion is written, and the report proceeds. A human assertion records
+responsibility a human took; it is never written to restate what the
+source already said.
+
+#### What the reviewer is shown
+
+For a report awaiting origin review:
+
+- the report's preserved original text;
+- its provenance: source filename, format and source row;
+- the reported project identifier exactly as read, or an explicit
+  statement that the report supplied none;
+- the selected project's name and its `external_id`, or an explicit
+  statement that it has none;
+- the computed origin state and the reason recorded for it;
+- for a `conflict`, both identifiers presented side by side.
+
+#### What the reviewer is not shown
+
+No activity-derived evidence of any kind. The origin review must not
+display, rank, score or suggest candidate activities, and must not present
+the project's activity list as evidence for the origin question.
+
+This follows from the gate's own rule. A ranked or suggested list shown
+while asking which project a report belongs to invites the reviewer to
+answer from similarity, which is the inference this policy forbids, and
+the answer would then be recorded as independent human confirmation. The
+restriction binds the interface, not only the matcher: the matcher cannot
+be prevented from inferring origin if the interface performs the inference
+on its behalf.
+
+A reviewer may of course consult the project's schedule by other means.
+The requirement is that the origin review does not offer activity
+similarity as the basis for the decision.
+
+#### What the reviewer may do
+
+Exactly three responses:
+
+- **Confirm** that the report belongs to the selected project. Writes an
+  assertion with basis `human_confirmation`. The origin becomes `verified`.
+- **Reject**, stating that the report does not belong to the selected
+  project. Writes an assertion with basis `human_rejection`. The origin
+  becomes `conflict`.
+- **Decline to decide**, leaving the report as it is. **Writes nothing.**
+  The report stays `unverified` and remains in origin review.
+
+Rules:
+
+- **Declining is a first-class response, not a failure.** A reviewer who
+  cannot tell must be able to leave the report alone without recording a
+  judgement. An absent assertion is an absence of evidence, consistent with
+  the rest of this document.
+- **Confirming requires an identified reviewer.** An anonymous assertion is
+  refused: the record exists to say who took responsibility.
+- **A rejection requires a comment.** It blocks the report permanently in
+  v1.0, so the reason must be stated. A comment stays optional on a
+  confirmation.
+- **Confirm is not offered where the source already conflicts.** A report
+  whose state is `conflict` from source metadata cannot be confirmed,
+  because a human may not override explicit source metadata in v1.0. The
+  attempt is refused at the boundary with a clear reason, not silently
+  ignored and not recorded as an assertion that had no effect.
+- **One assertion per report.** A second attempt is refused and reports
+  that the origin was already asserted, naming the existing assertion's
+  reviewer and timestamp, so a repeated submission is distinguishable from
+  a competing one.
+- **Confirmation does not run matching.** It makes the report eligible for
+  it. Matching stays a separate operation, on the same terms as importing a
+  report not extracting its events.
+- **No bulk confirmation in v1.0.** Confirming many reports in one action
+  invites rubber-stamping, which would make the assertion record worthless
+  precisely where it matters. A file-level assertion, recorded as such on
+  every report it covers, is a defensible variant but needs its own
+  specification; it is not an extension of this one.
+
+#### What is recorded
+
+- The assertion, as section "Human confirmation is an append-only record"
+  defines it: report, project, basis, reviewer, optional comment and
+  timestamp.
+- One audit record, with action `origin_confirmed` or `origin_rejected`,
+  whose actor is the reviewer and whose before and after values are the
+  computed origin states either side of the assertion.
+- Both commit in one transaction, and the report row is locked before the
+  existing-assertion check, as the persistence section requires.
+- A declined review writes nothing: no assertion, no audit record and no
+  state change.
+
+#### Not specified here
+
+Queue ordering, pagination, filtering and presentation; who is authorized
+to review; and notification. None of them changes what is recorded or what
+the gate decides.
 
 Evaluation implications:
 
