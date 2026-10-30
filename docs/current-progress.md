@@ -395,9 +395,10 @@ benchmark.
 8. **Matching cannot tell whether a report describes work in the current
    project.** Every false strong claim came from a cross-project negative.
    This is the accepted v1.0 limitation, not a defect to be patched: a
-   strong match is a recommendation for review, never authorization. Any
-   project-origin verification is a design change requiring its own
-   requirement and its own held-out evaluation.
+   strong match is a recommendation for review, never authorization. The
+   response is decided — a separate project-origin gate, recorded in the
+   contract and in section 7 — but **not implemented**, so the limitation
+   stands in the code as it is today.
 9. **The held-out evaluation cannot run** until a configuration qualifies
    and is frozen under a new matcher version. Seed `20261102` and partition
    B are untouched. The MVP's held-out criterion is therefore unmet.
@@ -443,8 +444,9 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
+Project-origin gate | **decided, specified only in part** — the policy is frozen in the contract; representation, persistence, per-state behaviour and its evaluation are undefined, and no code exists |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **must not run**: no configuration qualified, so none is frozen |
+Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -464,33 +466,55 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-**A decision, not code.** Development selection failed and the limitation
-has been accepted and documented for v1.0. Before anything else in the
-evaluation framework proceeds, decide explicitly:
+**Specify the project-origin gate. Do not implement it yet, and do not
+generate any evaluation dataset.**
 
-> Is the current matcher a provisional ranking mechanism for v1.0, whose
-> strong matches are recommendations a human must approve, or does a future
-> version require project-origin verification so that it can make strong
-> claims safely?
+The decision that was open is now made and recorded in the contract, in
+section 5, "Project-origin verification policy":
 
-That decision must precede any held-out evaluation. It is a scope and
-requirements question, not an implementation detail, and it is the user's
-to make.
+> PlanBridge v1.0 retains the existing matcher as a provisional
+> activity-ranking component. Project-origin verification is a separate
+> prerequisite for actionable matching. Reports without a verified origin
+> are held for human confirmation; an explicit origin conflict is flagged
+> and blocked from strong matching.
 
-Whichever way it goes, these remain true:
+Three states, with the behaviour each permits: `verified` allows candidate
+matching, `unverified` holds for human confirmation, `conflict` blocks
+strong matching and flags for review. Origin evidence in v1.0 comes from an
+explicit project identifier in the imported report, or from a reviewer's
+explicit confirmation — never from similarity, activity names or the
+best-scoring candidate.
 
-- The held-out set is not generated and not inspected. A design change
-  requires a new held-out split from a new seed, with criteria
-  pre-registered before that run.
-- No threshold, constraint or grid value may be relaxed to obtain a pass.
-- `planbridge-matcher-1` stays provisional until a configuration qualifies
-  and is registered under a new version.
+What the contract leaves undefined on purpose, and what must therefore be
+specified next, before any code:
 
-Once that decision is recorded, the remaining v1.0 work is the review
-workflow, the approval transaction and audit trail, the progress
-summaries, the FastAPI endpoints and the frontend — none of which is
-blocked by the selection result, because every outcome already requires
-human approval.
+1. How origin evidence is represented and persisted.
+2. The behaviour and review interaction for each of the three states.
+3. How the synthetic evaluation exercises origin verification alongside
+   activity matching.
+4. The revised evaluation criteria, pre-registered before any run.
+
+Only after that: a new development split, a development selection that
+succeeds, and only then a new held-out split under a different seed.
+
+These remain true and are not open to negotiation:
+
+- The held-out set is not generated and not inspected. Seed `20261102` and
+  partition B stay untouched; a revised design evaluates against a new
+  split from a new seed.
+- The false-strong-match requirement stays at 0.05, and no other
+  constraint or grid value may be relaxed to obtain a pass.
+- `planbridge-matcher-1` stays provisional and is not evaluation-approved.
+  The gate decides whether its recommendations may proceed; it does not
+  change its scoring, ranking or thresholds.
+- The failed development result must not be reused as evidence that the
+  gated design works. It measured a system without a gate.
+
+The rest of the v1.0 work — the review workflow, the approval transaction
+and audit trail, the progress summaries, the FastAPI endpoints and the
+frontend — is not blocked by the selection result, because every outcome
+already requires human approval. Where that work meets the origin gate, the
+gate's specification comes first.
 
 ---
 
@@ -537,8 +561,45 @@ explicitly approved change reaches the schedule. The benchmark measures
 whether the matcher may make strong claims on its own, not whether the
 human-reviewed workflow is useful.
 
+### The project-origin decision, 2026-10-30 — frozen
+
+Two distinct decisions, both recorded in the contract, section 5,
+"Project-origin verification policy":
+
+1. **For v1.0:** the existing matcher stays a provisional
+   candidate-ranking mechanism. It is not an evaluation-approved matcher.
+2. **For safe matching:** project-origin verification is required before a
+   recommendation may become a strong, actionable match.
+
+Why a separate gate rather than a better matcher: ranking an activity
+within a project and establishing that a report belongs to that project are
+different problems. The matcher solves the first; the selection round
+showed it does not solve the second. Modifying the similarity algorithm to
+cover both would entangle the two decisions and would have been fitted to
+the dataset that exposed the gap. A gate also keeps the failed evaluation
+honest — it preserves the completed work without pretending the evaluation
+passed.
+
+`verified` allows matching, `unverified` holds for human confirmation,
+`conflict` blocks strong matching and flags for review. Evidence comes from
+an explicit project identifier in the report or from a reviewer's explicit
+confirmation, never from similarity or the best-scoring candidate.
+
+**Nothing is implemented.** This is a frozen design decision recorded ahead
+of implementation and ahead of any new evaluation dataset, which is the
+order this project works in.
+
 ### Rejected approaches, and why
 
+- **Solving project origin inside the similarity algorithm** — rejected; it
+  would let the matcher confirm its own precondition, and it would have
+  been tuned on the dataset that revealed the problem.
+- **A project-origin classifier for v1.0** — rejected as more than the
+  problem needs. An explicit identifier comparison plus a reviewer's
+  confirmation is simpler and more defensible.
+- **Treating an unverified origin as a rejection** — rejected; absent
+  evidence is not contrary evidence, so it is held for a human rather than
+  decided by the system.
 - **Lowering the false-strong-match limit, or any other criterion, to
   obtain a pass** — rejected. The criteria were pre-registered precisely so
   that a failure could not be negotiated away after the fact.
@@ -633,13 +694,15 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **Do not start the next step before the open decision is made.**
-   Development selection failed and the limitation is accepted and
-   documented. Section 6 states the decision that must come first: whether
-   the matcher is a provisional ranking mechanism for v1.0 or whether a
-   future version needs project-origin verification. Do not generate the
-   held-out set, do not relax a criterion, and do not change the matcher to
-   improve the benchmark.
+6. **The next step is specification, not code.** Development selection
+   failed, the limitation is accepted, and the response is decided: a
+   separate project-origin gate, frozen in the contract, section 5. What
+   remains undefined is listed in section 6 — representation and
+   persistence of origin evidence, per-state behaviour and review
+   interaction, how evaluation exercises the gate, and the revised
+   criteria. Specify those before writing any of it. Do not implement the
+   gate yet, do not generate any evaluation dataset, do not relax a
+   criterion, and do not change the matcher to improve the benchmark.
 7. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.

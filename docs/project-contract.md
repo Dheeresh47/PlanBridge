@@ -26,6 +26,13 @@ and mandatory safeguards must remain intact.
 An imported statement is not an approved schedule update. A high matching
 score alone never authorizes a database mutation.
 
+Project-origin verification is a prerequisite to step 4: a report's origin
+must be established before its events may become actionable matches. See
+"Project-origin verification policy" in section 5. The step numbers above
+are deliberately left unchanged, because completed work and existing
+documentation refer to them; the gate is a stage between step 3 and step 4,
+not a renumbering of the workflow.
+
 ## 3. Core entities
 
 ### 3.1 Project
@@ -451,6 +458,87 @@ structured events. It derives nothing that the source does not state.
     as a failure with its error cases. It must not be used to adjust weights
     or thresholds, and a repeat run against the same held-out data is not a
     held-out result.
+15. Matching establishes which activity within a project a statement
+    resembles. It does not establish which project the statement belongs
+    to. Those are different problems, and a verified project origin is a
+    prerequisite for treating any recommendation as an actionable match.
+
+### Project-origin verification policy
+
+**Decision, recorded 2026-10-30. Design only; not implemented.**
+
+PlanBridge v1.0 retains the existing matcher as a provisional
+activity-ranking component. Project-origin verification is a separate
+prerequisite for actionable matching. Reports without a verified origin are
+held for human confirmation; an explicit origin conflict is flagged and
+blocked from strong matching.
+
+This follows the failed development selection round recorded later in this
+section, which showed that textual similarity cannot distinguish an
+activity in the current project from a semantically similar activity in
+another project. The response is a distinct verification stage, not a
+change to the similarity algorithm. Ranking within a project and
+establishing that a report belongs to that project are different problems;
+the matcher solves the first and must not be asked to solve the second.
+
+Origin states and the behaviour each permits:
+
+| State | Meaning | System behaviour |
+| --- | --- | --- |
+| `verified` | the report is explicitly confirmed to belong to the selected project | candidate matching may proceed |
+| `unverified` | no reliable origin evidence is available | held for human confirmation |
+| `conflict` | explicit source information identifies another project | strong matching blocked, flagged for review |
+
+Rules:
+
+- **Origin is never inferred from similarity.** It must not be derived from
+  textual similarity, activity names, the best-scoring candidate, or any
+  other matching output. A matcher that could confirm its own
+  preconditions would make the gate meaningless.
+- **Two evidence sources in v1.0.** An explicit project identifier carried
+  by the imported report, compared against the selected project; and, where
+  source metadata supplies none, a reviewer's explicit confirmation that
+  the report belongs to the selected project. This is deliberately simpler
+  and more defensible than a project-origin classifier, which v1.0 does not
+  attempt.
+- **Unverified is not a failure.** It is an absence of evidence, handled by
+  asking a human, exactly as an unavailable score is never read as a
+  measured zero elsewhere in this contract.
+- **The gate controls progression, not ranking.** `planbridge-matcher-1` is
+  unchanged by this decision: its scoring, ranking and thresholds stay as
+  they are, it stays provisional, and its output is not
+  evaluation-approved. The gate decides whether its recommendations may
+  proceed.
+- **Separation of responsibilities.** Origin verification establishes which
+  project a report belongs to. Matching establishes which activity within
+  that project a statement resembles. Neither stage may absorb the other's
+  decision.
+- **Human approval is unaffected.** A verified origin is a precondition for
+  an actionable match, never an authorization for a schedule update. Every
+  applied update still requires human approval.
+
+Representation, persistence and the review interaction for each state are
+not defined here. They must be specified before implementation, under this
+project's existing practice of documenting policy before writing code.
+
+Evaluation implications:
+
+- The failed development result must not be reused as evidence that this
+  design works. It measured a system without an origin gate.
+- Before another held-out evaluation, in order: update this contract with
+  the origin-verification policy; define how origin evidence is represented
+  and persisted; define the behaviour for verified, unverified and
+  conflicting reports; extend the synthetic evaluation to exercise both
+  origin verification and activity matching; pre-register the revised
+  evaluation criteria; generate a new development split and evaluate
+  against it; and only after a development selection succeeds, generate a
+  new held-out split under a different seed.
+- The false-strong-match requirement stays at 0.05, and every other
+  criterion in this section stays as written, unless a revision of the
+  evaluation contract is decided explicitly and with stated justification.
+- The existing held-out seed `20261102` and partition B remain ungenerated
+  and uninspected. A revised design evaluates against a new split from a
+  new seed, not against this one.
 
 ### Routing outcomes and reasons
 
