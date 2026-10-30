@@ -602,14 +602,28 @@ A new entity, `OriginAssertion`:
 - `reviewer`: reviewer identifier
 - `comment`: optional explanation
 - `created_at`: assertion timestamp
+- `sequence`: the assertion's position in the report's assertion history,
+  starting at 1
+- `supersedes_id`: the assertion this one replaces, where it is a
+  correction, and null for a report's first assertion
 
 Rules:
 
-- **One assertion per report.** `report_id` is unique. A reviewer asserts
-  once, and a mistaken assertion is corrected through a separately defined
-  correction workflow, not by overwriting or deleting the record. This
-  follows the refusal policy already applied to re-extraction: an operation
-  that other records may depend on is refused rather than silently redone.
+- **One effective assertion per report.** The effective assertion is the
+  one with the highest `sequence`, and only it is read when the origin
+  state is computed. Earlier assertions are retained as history.
+- **Corrections are appended, never overwritten.** A mistaken assertion is
+  superseded by a new row, so no assertion is ever updated or deleted. See
+  "Origin assertion correction" below.
+- **Uniqueness is on `(report_id, sequence)`,** not on `report_id` alone.
+  A reader of an earlier draft of this section will find `report_id` named
+  as unique; defining the correction workflow replaced that constraint,
+  because a report may now hold an assertion history. The invariant that a
+  report has one *effective* assertion is unchanged.
+- **A sequence is allocated under the report's row lock,** which the
+  persistence rules already require before the existing-assertion check.
+  The unique constraint on `(report_id, sequence)` is the backstop: two
+  concurrent writers cannot both allocate the same position.
 - **Append-only.** Assertions are never updated or deleted by ordinary
   application operations, on the same terms as audit history.
 - **A human assertion never invents evidence.** It records that a person
@@ -685,8 +699,8 @@ must be serialized by the database rather than by assumption.
   per report and must not serialize other reports.
 - The second attempt observes the committed assertion and reports that the
   origin was already asserted, rather than inserting a second one.
-- The uniqueness constraint on `report_id` is the backstop, not the
-  mechanism.
+- The uniqueness constraint on `(report_id, sequence)` is the backstop, not
+  the mechanism.
 - A test for this lock must fail when the lock is removed, and must drive
   more than one connection, as the existing concurrency rules require.
 
@@ -698,7 +712,8 @@ Three schema changes, in one migration, which will be the first since
 - `projects.external_id`: nullable, unique when present.
 - `progress_reports.reported_project_id`: nullable.
 - `origin_assertions`: the new table, with its unique constraint on
-  `report_id` and a foreign key to the report and the project.
+  `(report_id, sequence)`, a self-referencing foreign key for
+  `supersedes_id`, and foreign keys to the report and the project.
 
 Every addition is nullable or new, so existing rows remain valid and every
 already-imported report reads as `unverified`.
@@ -928,10 +943,12 @@ Rules:
   because a human may not override explicit source metadata in v1.0. The
   attempt is refused at the boundary with a clear reason, not silently
   ignored and not recorded as an assertion that had no effect.
-- **One assertion per report.** A second attempt is refused and reports
-  that the origin was already asserted, naming the existing assertion's
-  reviewer and timestamp, so a repeated submission is distinguishable from
-  a competing one.
+- **One assertion per report through this path.** A second confirm or
+  reject is refused and reports that the origin was already asserted,
+  naming the existing assertion's reviewer and timestamp, so a repeated
+  submission is distinguishable from a competing one. Changing a recorded
+  assertion is a correction, which is a separate operation with its own
+  requirements; the review path never performs one implicitly.
 - **Confirmation does not run matching.** It makes the report eligible for
   it. Matching stays a separate operation, on the same terms as importing a
   report not extracting its events.
@@ -959,6 +976,110 @@ Rules:
 Queue ordering, pagination, filtering and presentation; who is authorized
 to review; and notification. None of them changes what is recorded or what
 the gate decides.
+
+### Origin assertion correction
+
+**Specified 2026-10-30. Design only; not implemented.**
+
+A reviewer can confirm or reject the wrong report. Because an assertion is
+append-only and a rejection is otherwise permanent, there must be a defined
+way back that does not rewrite history. This section defines it.
+
+#### A correction supersedes; it never rewrites
+
+- A correction appends a new assertion whose `supersedes_id` names the
+  assertion it replaces and whose `sequence` is the next in that report's
+  history.
+- The superseded assertion is left exactly as recorded. Nothing is updated
+  and nothing is deleted, so the record of who asserted what, and when,
+  survives the correction.
+- Only the effective assertion, the highest `sequence`, is read when the
+  origin state is computed. A correction therefore changes the state by
+  addition.
+- A correction may itself be corrected. The history is a chain, and the
+  rule for reading it does not change with its length.
+
+#### What a correction requires
+
+- **An identified reviewer**, as any assertion does.
+- **A mandatory reason.** A correction's comment is required, whichever
+  basis it records, because a correction says that a recorded human
+  judgement was wrong and that claim must be stated rather than inferred.
+- **The assertion it supersedes, named explicitly.** A correction naming an
+  assertion that is no longer the effective one is **refused as stale**,
+  and the refusal names the current effective assertion. This is the same
+  discipline the rest of this document applies to a read followed by a
+  conditional write: two reviewers correcting at once must not have one
+  silently overwrite the other's reasoning.
+- **The report's row lock**, taken before the effective assertion is read,
+  so the staleness check and the sequence allocation cannot interleave.
+
+#### What a correction cannot do
+
+- **It cannot override source metadata.** The origin state evaluates the
+  source identifier before any assertion, so no assertion, corrected or
+  not, can make a source-conflicting report `verified`. Where the source
+  metadata is itself wrong, the remedy is to correct the report, not its
+  assertion. The reported identifier and the original text are preserved
+  evidence and are never edited in place; a re-import or source-correction
+  workflow is out of scope here and remains undefined.
+- **It cannot reverse an applied schedule update.** See below.
+- **It cannot delete an assertion.** Withdrawing a confirmation without
+  replacing it is recorded as a correction to `human_rejection`, or, where
+  the reviewer no longer wishes to assert anything, the report cannot
+  return to `unverified` in v1.0: an assertion once made stays on the
+  record. A deliberate return to `unverified` would need its own basis
+  value and its own justification, and v1.0 does not provide one.
+
+#### Effect on work already done
+
+A mistaken confirmation is the dangerous direction, because the report may
+have been matched, reviewed and approved while it was `verified`. The
+design already contains most of the answer, which is the reason the origin
+state is computed rather than stored.
+
+- **Nothing already recorded is deleted or rewritten.** Match results,
+  review decisions and audit records stand. They are evidence of what the
+  system did under the evidence it had.
+- **Everything not yet applied is blocked immediately and without further
+  action.** The gate is evaluated from current evidence, and approval
+  revalidates the origin inside its transaction, so the moment the
+  correction commits, no pending event of that report can be approved.
+  Stored match results remain readable as history but are not actionable,
+  because actionability is computed, never stored.
+- **An already-applied update is not reversed automatically.** Reversing it
+  is a schedule change, and this document forbids autonomous schedule
+  changes: only an authorized approval workflow may alter approved data.
+  The correction therefore records that those updates rest on withdrawn
+  origin evidence and surfaces them for human attention. It never mutates a
+  planned activity.
+- **The correction states what it affected.** Its result reports the
+  report's new origin state, the count of its events, how many had stored
+  match results, how many had approved updates applied, and that those
+  applied updates were not reversed. A correction that silently left
+  applied data in place would be worse than one that refused.
+
+Reversal of an applied update under withdrawn origin evidence is a
+deliberate human decision with its own approval workflow, which is not
+defined here.
+
+#### Audit and transaction behaviour
+
+- A correction writes one audit record with action
+  `origin_assertion_corrected`, whose actor is the correcting reviewer,
+  whose before and after values are the computed origin states either side
+  of the correction, and which names the superseded assertion.
+- The new assertion and its audit record commit in one transaction, or both
+  roll back.
+- Audit history is never rewritten by a correction. The earlier
+  `origin_confirmed` or `origin_rejected` record stands beside the
+  correction's own.
+
+#### Not specified here
+
+Who is authorized to correct, as distinct from who may assert; the
+reversal workflow for an applied update; and the source-correction or
+re-import path for a report whose own metadata is wrong.
 
 Evaluation implications:
 

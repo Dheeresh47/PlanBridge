@@ -451,7 +451,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided and specified; no code** — the policy, the representation and persistence of origin evidence, the per-state behaviour and the review interaction are frozen in the contract. The correction workflow, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
+Project-origin gate | **decided and fully specified; no code** — policy, evidence and persistence, per-state behaviour, review interaction and the correction workflow are all frozen in the contract. Authorization, the applied-update reversal workflow, source correction, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -577,12 +577,47 @@ code and no migration written. In short:
 - **No bulk confirmation in v1.0** — it invites rubber-stamping, which
   would make the assertion record worthless exactly where it matters.
 
+**The correction workflow is specified**, in the contract, section 5,
+"Origin assertion correction" — design only:
+
+- **A correction supersedes; it never rewrites.** It appends an assertion
+  naming the one it replaces, and only the effective assertion — the
+  highest `sequence` — is read when the state is computed. The superseded
+  row stays exactly as recorded.
+- **This revised the persistence spec.** Uniqueness moved from `report_id`
+  alone to `(report_id, sequence)`, and `OriginAssertion` gained `sequence`
+  and `supersedes_id`. The contract says so explicitly where the old
+  constraint was named, so the two sections do not disagree. One
+  *effective* assertion per report is unchanged.
+- **A correction requires a mandatory reason** and must name the assertion
+  it supersedes; one naming a superseded assertion is **refused as stale**,
+  naming the current effective one. Two reviewers correcting at once cannot
+  silently overwrite each other's reasoning.
+- **It cannot override source metadata**, because the state evaluates the
+  source identifier before any assertion. A wrong project code in the
+  report is fixed by correcting the report, not its assertion — and that
+  path is still undefined.
+- **Pending work is blocked for free.** Because the state is computed and
+  approval revalidates origin in-transaction, the moment a correction
+  commits nothing pending can be approved. This is the clearest payoff of
+  the computed-not-stored decision.
+- **An already-applied update is never reversed automatically** — that
+  would be an autonomous schedule change. The correction records that those
+  updates rest on withdrawn origin evidence, surfaces them, and reports
+  exactly what it affected: events, stored match results, applied updates,
+  and that they were not reversed.
+- **Returning to `unverified` is not possible in v1.0.** An assertion once
+  made stays on the record; withdrawing a confirmation is a correction to
+  `human_rejection`.
+
 Still undefined, and to be specified before any code:
 
-1. The correction workflow for a mistaken assertion.
-2. How a project acquires an `external_id` during import.
-3. How the synthetic evaluation generates and measures origin evidence.
-4. The revised evaluation criteria, pre-registered before any run.
+1. How a project acquires an `external_id` during import.
+2. How the synthetic evaluation generates and measures origin evidence.
+3. The revised evaluation criteria, pre-registered before any run.
+4. Who is authorized to assert, and to correct; the reversal workflow for
+   an applied update; and the source-correction path for a report whose own
+   metadata is wrong.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.
@@ -703,6 +738,15 @@ the report alone, because an absent assertion is an absence of evidence
 rather than a judgement. And **bulk confirmation is deferred**, since
 confirming many reports in one action invites rubber-stamping and would
 hollow out the one record that says a human took responsibility.
+
+The correction workflow completed the gate's design and forced one revision
+of the persistence spec: uniqueness moved to `(report_id, sequence)` so a
+report can hold an assertion history, with the effective assertion being
+the latest. It also showed the computed-state decision paying for itself —
+a correction blocks every pending approval the instant it commits, with no
+cascade to write and nothing to reconcile. The one thing it deliberately
+does **not** do is reverse an applied update, because that would be an
+autonomous schedule change; it records and surfaces them instead.
 
 ### Rejected approaches, and why
 
