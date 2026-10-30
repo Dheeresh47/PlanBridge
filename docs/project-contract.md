@@ -700,11 +700,134 @@ already-imported report reads as `unverified`.
 
 #### Not specified here
 
-The per-state behaviour of matching and routing, the review interaction,
-the correction workflow for a mistaken assertion, how a project acquires an
-`external_id` during import, and how the synthetic evaluation generates and
-measures origin evidence. Each must be specified before it is implemented,
-and the revised evaluation criteria must be pre-registered before any run.
+The review interaction, the correction workflow for a mistaken assertion,
+how a project acquires an `external_id` during import, and how the
+synthetic evaluation generates and measures origin evidence. Each must be
+specified before it is implemented, and the revised evaluation criteria
+must be pre-registered before any run. Per-state behaviour is specified
+immediately below.
+
+### Origin gate behaviour
+
+**Specified 2026-10-30. Design only; not implemented.**
+
+This section defines what the system does in each origin state. It does not
+change the matcher, the routing precedence or any threshold.
+
+#### The gate is a stage, not a routing reason
+
+Origin state is not an input to `route`. Routing stays a pure function of a
+scoring result and a matching configuration, with the seven-outcome
+precedence unchanged, and the origin gate is a separate stage that decides
+whether matching runs at all and whether a routed recommendation may be
+acted on.
+
+This keeps the separation the policy requires: origin verification
+establishes which project a report belongs to, matching establishes which
+activity within that project a statement resembles, and neither stage
+absorbs the other's decision. It also means no stored match result changes
+meaning, because nothing in the existing routing contract is touched.
+
+#### Matching runs only for a verified origin
+
+| Origin state | Matching | Stored candidates | Gate outcome |
+| --- | --- | --- | --- |
+| `verified` | runs | as the matching contract already defines | none; the routed outcome stands |
+| `unverified` | does not run | none | `origin_unverified` |
+| `conflict` | does not run | none | `origin_conflict` |
+
+- **`verified`:** the ordinary path. Matching, ranking, pruning, routing,
+  explanations and human review all behave exactly as the rest of this
+  document specifies. A `single_strong_candidate` outcome may be acted on,
+  subject as always to human approval.
+- **`unverified`:** the event is held for origin confirmation. No candidate
+  is scored and no match result is stored. The event is routed to origin
+  review, not to activity review: what a reviewer is asked is which
+  project the report belongs to, not which activity it resembles.
+- **`conflict`:** the event is blocked. No candidate is scored and no match
+  result is stored. The conflict is flagged for review, naming the
+  identifier the report supplied and the selected project's identifier.
+
+**Why candidates are withheld before the origin is known.** Showing a
+reviewer a ranked list of activities from the selected project, while
+asking them whether the report belongs to that project, invites them to
+answer from the similarity of the top candidate. That is precisely the
+inference this policy forbids: origin must never be derived from textual
+similarity, activity names or the best-scoring candidate. A ranked list
+presented at that moment is that inference, made by a human instead of by
+the matcher, and it would be recorded as independent human confirmation.
+Withholding candidates until the origin is settled is therefore part of the
+gate, not an incidental consequence of it.
+
+This is stricter than blocking the strong-match outcome alone. Blocking
+only the outcome would still let a conflicted or unconfirmed report display
+a ranking, with the same biasing effect and no gain: a report whose origin
+is unsettled has no actionable match to show.
+
+#### Progression through the states
+
+- An `unverified` report becomes `verified` when a reviewer records a
+  confirmation. Matching then runs by the ordinary path, with no special
+  case and nothing to re-interpret, because nothing was stored while the
+  report was unverified.
+- A `conflict` is terminal in v1.0: a reviewer cannot override explicit
+  source metadata, so a conflicted report is never matched. Resolving one
+  requires the separately defined correction workflow.
+- The gate is evaluated from current evidence each time it is consulted, so
+  it is never stale. There is no stored gate decision to reconcile.
+
+#### A project's external identifier is immutable once set
+
+Setting or changing `Project.external_id` changes the computed origin state
+of every report in that project: a `verified` report could become
+`conflict`, or the reverse. Where match results already exist, that would
+silently invalidate them.
+
+Therefore `external_id` is immutable once set. Setting it on a project that
+already has reports, or changing an existing value, requires a separately
+defined workflow that states what happens to the affected reports and their
+stored match results. v1.0 provides no such workflow, so the value is set
+when the project is created or not at all.
+
+#### Approval revalidates the origin
+
+Section 10 already requires approval to revalidate the event, the selected
+activity and the project association inside the transaction. Origin joins
+that list:
+
+- Approval revalidates that the report's origin is `verified` at approval
+  time, inside the same transaction, not merely that it was verified when
+  the match was computed.
+- An origin that is no longer `verified` blocks the approval. No permitted
+  update is applied and no audit record claims one was.
+- This matters because an origin state is computed from current evidence.
+  Although `external_id` is immutable and an assertion is append-only, a
+  correction workflow added later must not be able to widen an approval
+  path by changing evidence between review and approval.
+
+#### Evaluation implications
+
+The gate is expected to remove the failure the development selection round
+exposed, because a cross-project negative would carry either a conflicting
+identifier or none, and in neither state is it matched, so it can never be
+presented as a strong candidate.
+
+**That expectation must be measured, not assumed.** Specifically:
+
+- A gated system's strong claims arise only from events whose report origin
+  is `verified`, so the false-strong-match denominator changes meaning. The
+  revised criteria must state every denominator afresh.
+- The gate's own error modes become measurable and must be measured: a
+  report whose origin is genuinely the selected project but which is held
+  as `unverified`, and a report that reaches `verified` while belonging
+  elsewhere. The second is the dangerous one, because it restores the
+  original failure through a different route.
+- An evaluation in which negatives are excluded by the gate before matching
+  runs is not evidence that matching improved. It must not be reported as
+  an improvement in matching quality.
+- The false-strong-match requirement stays at 0.05, and the dataset must
+  still contain cross-project negatives. The gate is being tested, not
+  excused from the test.
 
 Evaluation implications:
 
@@ -729,7 +852,14 @@ Evaluation implications:
 
 Every matched event receives exactly one primary outcome and a list of every
 applicable reason. The primary outcome is the first applicable outcome in
-this precedence:
+this precedence.
+
+These outcomes describe a matched event. Once the origin gate is
+implemented, an event is matched only where its report's origin is
+`verified`; an unverified or conflicting origin yields a gate outcome
+instead and no match result at all. The gate adds no outcome to the
+precedence below and changes none of it. See "Origin gate behaviour" in
+section 5.
 
 `no_candidates` > `insufficient_text` > `identifier_conflict` >
 `identifier_not_found` > `low_confidence` > `ambiguous` >
@@ -1128,6 +1258,10 @@ unchanged; see the recorded development selection result in section 5.
 
 - Approval must revalidate the event, selected activity, project association,
   and permitted update fields inside the database transaction.
+- Specified but not implemented: approval also revalidates that the
+  report's origin is `verified` inside the same transaction, and an origin
+  that is no longer verified blocks the approval. See "Origin gate
+  behaviour" in section 5.
 - The approval workflow must prevent concurrent requests from applying the
   same progress event more than once.
 - Use PostgreSQL transaction and row-locking capabilities where appropriate

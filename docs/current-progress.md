@@ -451,7 +451,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided and specified; no code** — the policy, and the representation and persistence of origin evidence, are frozen in the contract. Per-state behaviour, the review interaction, the correction workflow and its evaluation are undefined. No code, no migration |
+Project-origin gate | **decided and specified; no code** — the policy, the representation and persistence of origin evidence, and the per-state behaviour are frozen in the contract. The review interaction, the correction workflow, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -519,14 +519,42 @@ code and no migration written. In short:
   nullable or new, so every already-imported report reads as `unverified`
   and nothing becomes silently verified.
 
+**Per-state behaviour is also specified**, in the contract, section 5,
+"Origin gate behaviour" — again design only:
+
+- **The gate is a stage, not a routing reason.** Origin state is not an
+  input to `route`, which stays a pure function of a scoring result and a
+  configuration with its seven-outcome precedence untouched. No stored
+  match result changes meaning.
+- **Matching runs only for `verified`.** An `unverified` or `conflict`
+  report is not matched and stores no candidates; it gets a gate outcome
+  (`origin_unverified` / `origin_conflict`) and goes to origin review
+  rather than activity review.
+- **Candidates are withheld before the origin is known**, because showing
+  a reviewer a ranked list of the selected project's activities while
+  asking whether the report belongs to that project invites them to answer
+  from the top candidate's similarity. That is the inference the policy
+  forbids, made by a human instead of the matcher, and it would then be
+  recorded as independent confirmation. This is stricter than blocking the
+  strong outcome alone, deliberately.
+- **`Project.external_id` is immutable once set**, because changing it
+  would silently flip the computed origin state of existing reports and
+  invalidate their stored match results.
+- **Approval revalidates origin inside the transaction**, so an origin that
+  is no longer verified blocks the approval.
+- **The expected improvement must be measured, not assumed.** A gated
+  evaluation in which negatives never reach the matcher is not evidence
+  that matching improved, and the gate's own error modes — a legitimate
+  report held as unverified, and worse, a foreign report reaching verified
+  — become the things to measure.
+
 Still undefined, and to be specified before any code:
 
-1. The behaviour of matching and routing in each of the three states.
-2. The review interaction for each state.
-3. The correction workflow for a mistaken assertion.
-4. How a project acquires an `external_id` during import.
-5. How the synthetic evaluation generates and measures origin evidence.
-6. The revised evaluation criteria, pre-registered before any run.
+1. The review interaction for each state.
+2. The correction workflow for a mistaken assertion.
+3. How a project acquires an `external_id` during import.
+4. How the synthetic evaluation generates and measures origin evidence.
+5. The revised evaluation criteria, pre-registered before any run.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.
@@ -630,6 +658,15 @@ routing already is; a reviewer's assertion is **one per report and
 append-only**, as re-extraction is refused rather than redone; and an
 uncomparable identifier yields **`unverified`, not `conflict`**, as an
 unavailable score is never read as a measured zero.
+
+Per-state behaviour followed, and its load-bearing choice is that **the
+gate is a stage outside routing**, so `route` keeps its purity and its
+precedence and no stored result is reinterpreted. Its least obvious choice
+is that **candidates are withheld until the origin is settled**: a ranked
+list shown while asking a reviewer which project a report belongs to is the
+forbidden similarity inference performed by a human, and it would then be
+recorded as independent confirmation. Blocking only the strong outcome
+would leave that biasing effect in place for no benefit.
 
 ### Rejected approaches, and why
 
