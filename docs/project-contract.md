@@ -46,10 +46,13 @@ Initial fields:
 - description: optional description
 - created_at: creation timestamp
 
-Specified but not implemented: `external_id`, an optional identifier from
-the source schedule, unique across projects when present. It exists so a
-report's reported project identifier has something to be compared against.
-See "Origin evidence representation and persistence" in section 5.
+Specified but not implemented: `external_id`, an optional identifier
+supplied when the project is created, unique across projects when present
+and immutable once set, alongside `external_id_normalized` holding the
+normalized copy that carries the unique constraint. It exists so a report's
+reported project identifier has something to be compared against. See
+"Origin evidence representation and persistence" and "Project external
+identifier" in section 5.
 
 ### 3.2 PlannedActivity
 
@@ -239,6 +242,11 @@ Optional columns:
 - planned_start
 - planned_finish
 - planned_progress
+
+Specified but not implemented: an optional `project_id` column, used only
+to verify that the file matches the target project. The importer never
+creates a project and never sets or changes a project's identifier. See
+"Project external identifier" in section 5.
 
 Rules:
 - Validate required columns, row values, date formats, and percentages.
@@ -709,7 +717,9 @@ must be serialized by the database rather than by assumption.
 Three schema changes, in one migration, which will be the first since
 `0e8b1dbb8b0e`:
 
-- `projects.external_id`: nullable, unique when present.
+- `projects.external_id`: nullable, preserved as supplied, with
+  `projects.external_id_normalized` carrying the normalized copy that
+  holds the unique constraint. See "Project external identifier".
 - `progress_reports.reported_project_id`: nullable.
 - `origin_assertions`: the new table, with its unique constraint on
   `(report_id, sequence)`, a self-referencing foreign key for
@@ -1080,6 +1090,106 @@ defined here.
 Who is authorized to correct, as distinct from who may assert; the
 reversal workflow for an applied update; and the source-correction or
 re-import path for a report whose own metadata is wrong.
+
+### Project external identifier
+
+**Specified 2026-10-30. Design only; not implemented.**
+
+`Project.external_id` is what a report's reported project identifier is
+compared against, and it is immutable once set. This section defines how a
+project acquires one, and what imports may and may not do with it.
+
+#### It is set when the project is created, or never
+
+- The identifier is supplied explicitly by the caller creating the
+  project. It is optional.
+- It is **never inferred from the contents of a file.** Reading a project
+  identity out of a schedule or a report and adopting it would make the
+  system's notion of which project is which depend on the same
+  unverified source material the gate exists to check.
+- A project created without one cannot acquire one in v1.0, because the
+  value is immutable once set and setting it later would change the
+  computed origin state of reports already imported. Changing or
+  late-setting it requires the separately defined workflow named in
+  "A project's external identifier is immutable once set", which v1.0 does
+  not provide.
+
+**The operational consequence must be stated plainly.** Where a project has
+no `external_id`, no report in it can ever be verified by source metadata:
+every reported identifier is uncomparable, so every such report is
+`unverified` and reaches `verified` only by human confirmation. A project
+that is expected to receive reports carrying project codes should therefore
+be created with its identifier. This is a real constraint on deployment,
+not an implementation detail, and it follows directly from immutability.
+
+#### Validation at creation
+
+- Blank or whitespace-only is not an identifier: it is rejected, not
+  stored as an empty string that would later compare equal to nothing
+  meaningful.
+- The value is preserved as supplied, so it can be displayed as the source
+  writes it.
+- It must be unique across projects under the contract's normalization.
+  Uniqueness is enforced on a stored normalized copy,
+  `external_id_normalized`, computed by the same Python normalization used
+  for comparison. A unique index over an SQL-side `lower()` would
+  reintroduce the locale dependence this document already rejected for
+  duplicate detection, and could disagree with the comparison that decides
+  origin states.
+- Creating a project is a read followed by a conditional insert, and here
+  the unique constraint **is** the mechanism rather than a backstop: there
+  is no parent row to lock, so a competing creation is serialized by the
+  constraint and reported as a conflict naming the existing project. This
+  differs deliberately from an origin assertion, where a report row exists
+  to be locked.
+
+#### What the planned-activity importer may do
+
+The planned-activity importer **does not create projects, does not set a
+project's identifier and does not change one.** It imports activities into
+a project the caller names, as it already does.
+
+It may, however, verify. Where a schedule file carries a project code, the
+importer compares it against the target project, through a caller-supplied
+mapping on the same three-state terms as the progress-report mapping, under
+the documented default column name `project_id`:
+
+- **The file's code disagrees with the target project's identifier:** the
+  import is refused as a whole, naming both identifiers. Every row carries
+  the same project code, so this is a property of the file rather than of
+  a row, and it almost always means a file was imported into the wrong
+  project. Refusing the file is safer than reporting several hundred
+  invalid rows, and it leaves the project untouched.
+- **Rows disagree with each other:** the import is refused, naming the
+  distinct values. A schedule file covering several projects is not
+  something this importer may silently split.
+- **The file's code agrees:** the import proceeds, and the agreement is
+  reported as a diagnostic. It is corroboration, not authorization.
+- **The target project has no identifier:** the file's value is reported as
+  an advisory diagnostic and **is not adopted.** The import proceeds. This
+  is the case where adopting it would be most tempting and least
+  defensible: it would set project identity from file contents and would
+  retroactively change the origin state of reports already imported.
+- **The column is unmapped or absent:** nothing is verified and nothing is
+  reported beyond the unmapped-field note the import summary already
+  carries. Verification is available, not required.
+
+#### Persistence change
+
+In addition to the changes listed in "Persistence changes required":
+
+- `projects.external_id`: nullable, preserved as supplied.
+- `projects.external_id_normalized`: nullable, carrying the normalized
+  copy, with the unique constraint on it.
+
+Both are nullable, so existing projects remain valid and acquire no
+identifier.
+
+#### Not specified here
+
+The project-creation interface itself, including who may create a project;
+and the workflow for changing or late-setting an identifier, which stays
+undefined and which v1.0 does not provide.
 
 Evaluation implications:
 

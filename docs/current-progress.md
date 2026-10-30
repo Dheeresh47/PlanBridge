@@ -219,9 +219,10 @@ component scores, the combined score, explanation, rank and matcher version,
 and routing is recomputed rather than persisted.
 
 The project-origin gate changes that: it requires `projects.external_id`,
-`progress_reports.reported_project_id` and a new `origin_assertions` table.
-That migration is **specified but not written** — see the contract, section
-5, "Origin evidence representation and persistence". It will be the first
+`projects.external_id_normalized`, `progress_reports.reported_project_id`
+and a new `origin_assertions` table. That migration is **specified but not
+written** — see the contract, section 5, "Origin evidence representation
+and persistence" and "Project external identifier". It will be the first
 migration since `0e8b1dbb8b0e`, and every addition is nullable or new, so
 no existing row changes meaning except to read as `unverified`.
 
@@ -451,7 +452,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **decided and fully specified; no code** — policy, evidence and persistence, per-state behaviour, review interaction and the correction workflow are all frozen in the contract. Authorization, the applied-update reversal workflow, source correction, how a project acquires an `external_id`, and its evaluation are undefined. No code, no migration |
+Project-origin gate | **decided and fully specified; no code** — policy, evidence and persistence, per-state behaviour, review interaction, the correction workflow and the project identifier are all frozen in the contract. Authorization, the applied-update reversal workflow, source correction, identifier change, and its evaluation are undefined. No code, no migration |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -610,14 +611,47 @@ code and no migration written. In short:
   made stays on the record; withdrawing a confirmation is a correction to
   `human_rejection`.
 
+**How a project acquires its identifier is specified**, in the contract,
+section 5, "Project external identifier" — design only:
+
+- **Set at creation by an explicit caller, or never.** It is **never
+  inferred from a file's contents**, because reading project identity out
+  of the same unverified source material the gate exists to check would
+  defeat the gate.
+- **A project created without one can never acquire one in v1.0**, since
+  the value is immutable and setting it later would change the computed
+  origin state of reports already imported.
+- **The operational consequence, stated plainly:** a project with no
+  identifier can never have a report verified by source metadata. Every
+  reported identifier is uncomparable, so every report is `unverified` and
+  reaches `verified` only by human confirmation. A project expected to
+  receive reports with project codes should be created with its identifier.
+- **Uniqueness is enforced on a stored normalized copy**,
+  `external_id_normalized`, computed by the same Python normalization used
+  for comparison — a unique index over SQL `lower()` would reintroduce the
+  locale dependence already rejected for duplicate detection and could
+  disagree with the comparison that decides origin states.
+- **Here the unique constraint is the mechanism, not a backstop.** There is
+  no parent row to lock when creating a project, so a competing creation is
+  serialized by the constraint and reported as a conflict — deliberately
+  unlike an origin assertion, where a report row exists to be locked.
+- **The planned-activity importer may verify, never adopt.** An optional
+  `project_id` column, mapped on the same three-state terms, is compared
+  against the target project: a disagreement refuses the **whole file**
+  (every row carries the same code, so it is a property of the file and
+  almost always means the wrong file went into the wrong project); rows
+  disagreeing with each other refuse too; agreement is corroboration, not
+  authorization; and where the target project has no identifier the file's
+  value is reported but **not adopted**.
+
 Still undefined, and to be specified before any code:
 
-1. How a project acquires an `external_id` during import.
-2. How the synthetic evaluation generates and measures origin evidence.
-3. The revised evaluation criteria, pre-registered before any run.
-4. Who is authorized to assert, and to correct; the reversal workflow for
-   an applied update; and the source-correction path for a report whose own
-   metadata is wrong.
+1. How the synthetic evaluation generates and measures origin evidence.
+2. The revised evaluation criteria, pre-registered before any run.
+3. Who is authorized to assert, to correct, and to create a project; the
+   reversal workflow for an applied update; the source-correction path for
+   a report whose own metadata is wrong; and the workflow for changing or
+   late-setting a project identifier.
 
 Only after that: a new development split, a development selection that
 succeeds, and only then a new held-out split under a different seed.
