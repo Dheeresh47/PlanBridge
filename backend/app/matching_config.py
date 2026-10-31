@@ -140,12 +140,65 @@ _MATCHER_CONFIG_1 = MatcherConfig(
 )
 
 
-#: Append-only. Never edit an entry; add a new version instead.
-MATCHER_CONFIGS: Mapping[str, MatcherConfig] = MappingProxyType(
-    {MATCHER_VERSION_1: _MATCHER_CONFIG_1}
+MATCHER_VERSION_2 = "planbridge-matcher-2"
+
+_MATCHER_CONFIG_2 = MatcherConfig(
+    version=MATCHER_VERSION_2,
+    # Selected by the gated development search over the frozen 420-cell
+    # grid, under seed 20261103, and frozen here before any held-out run.
+    # It satisfied every pre-registered constraint at both ends of the
+    # human-confirmation envelope. Not provisional: it was selected by a
+    # run whose criteria were pre-registered.
+    #
+    # Its development figures, for the record. Pessimistic end, where no
+    # held report is ever confirmed: top-1 0.9621, stored-candidate recall
+    # 1.0000, false-strong-match rate 0.0401 (11/274) with a 95 per cent
+    # Wilson interval of [0.0226, 0.0704], escalation 0.1703. Optimistic
+    # end, where every held report is confirmed correctly: top-1 0.9592,
+    # recall 1.0000, rate 0.0200 (12/599) with interval [0.0115, 0.0347],
+    # escalation 0.1456.
+    #
+    # Two qualifications travel with it. The pessimistic interval's upper
+    # bound is above the 0.05 limit, so that end is a borderline pass on
+    # the point estimate rather than a clean one, and the 300-claim target
+    # is unmet there at 274 claims, though the 100-claim hard minimum is
+    # comfortably met.
+    fuzzy_weight=0.60,
+    tfidf_weight=0.40,
+    candidate_floor=0.10,
+    accept_floor=0.65,
+    margin=0.05,
+    stored_candidates=5,
+    preprocessing=PREPROCESSING_V1,
+    rapidfuzz_version="3.14.6",
+    scikit_learn_version="1.9.1",
+    provisional=False,
 )
 
+
+#: Append-only. Never edit an entry; add a new version instead.
+MATCHER_CONFIGS: Mapping[str, MatcherConfig] = MappingProxyType(
+    {
+        MATCHER_VERSION_1: _MATCHER_CONFIG_1,
+        MATCHER_VERSION_2: _MATCHER_CONFIG_2,
+    }
+)
+
+#: Still version 1. Freezing a selected configuration records it; making
+#: it the default is a separate decision, because it changes what every
+#: future match is scored with and the matching tests encode the
+#: provisional weights. The held-out run names its configuration
+#: explicitly rather than relying on this default.
 CURRENT_MATCHER_VERSION = MATCHER_VERSION_1
+
+#: The configuration the gated development search selected and froze. A
+#: held-out evaluation runs against this one.
+SELECTED_MATCHER_VERSION = MATCHER_VERSION_2
+
+
+def selected_matcher_config() -> MatcherConfig:
+    """Return the frozen configuration the development search selected."""
+    return MATCHER_CONFIGS[SELECTED_MATCHER_VERSION]
 
 
 def get_matcher_config(version: str) -> MatcherConfig:

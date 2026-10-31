@@ -10,6 +10,7 @@ from app.matching_config import (
     CURRENT_MATCHER_VERSION,
     MATCHER_CONFIGS,
     MATCHER_VERSION_1,
+    MATCHER_VERSION_2,
     PREPROCESSING_V1,
     SCORE_DECIMALS,
     TIE_BREAK_ORDER,
@@ -40,7 +41,9 @@ def valid_config(**overrides) -> MatcherConfig:
 
 
 def test_the_provisional_configuration_holds_the_agreed_values():
-    config = current_matcher_config()
+    # Read by version rather than through the default, so this keeps
+    # pinning version 1 whatever the default later becomes.
+    config = get_matcher_config(MATCHER_VERSION_1)
 
     assert config.version == MATCHER_VERSION_1
     assert config.fuzzy_weight == 0.50
@@ -156,7 +159,10 @@ def test_registry_entries_are_append_only():
     expected = {
         MATCHER_VERSION_1: (
             "7870b9c57574056f04af267ddc2f3df82084eac37cbb6e53765bafe373b75760"
-        )
+        ),
+        MATCHER_VERSION_2: (
+            "3531abb9325096c53ecb28212167e16ffda93ca6474cba96d1a74f58e4d27806"
+        ),
     }
 
     actual = {
