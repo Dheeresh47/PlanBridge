@@ -45,14 +45,27 @@ HELD_OUT_SEED = 20261102
 PARTITION_A = "A"
 PARTITION_B = "B"
 
+#: The gated splits. New seeds, because a revised design is evaluated
+#: against new splits: the ungated seeds above stay as the record of the
+#: round that failed, and 20261102 remains ungenerated.
+GATED_DEVELOPMENT = "gated_development"
+GATED_HELD_OUT = "gated_held_out"
+
+GATED_DEVELOPMENT_SEED = 20261103
+GATED_HELD_OUT_SEED = 20261104
+
 SPLIT_SEEDS: Mapping[str, int] = {
     DEVELOPMENT: DEVELOPMENT_SEED,
     HELD_OUT: HELD_OUT_SEED,
+    GATED_DEVELOPMENT: GATED_DEVELOPMENT_SEED,
+    GATED_HELD_OUT: GATED_HELD_OUT_SEED,
 }
 
 SPLIT_PARTITIONS: Mapping[str, str] = {
     DEVELOPMENT: PARTITION_A,
     HELD_OUT: PARTITION_B,
+    GATED_DEVELOPMENT: PARTITION_A,
+    GATED_HELD_OUT: PARTITION_B,
 }
 
 #: Namespace for uuid5, so identifiers are reproducible across runs.
@@ -161,6 +174,10 @@ class SyntheticProject:
     project_id: UUID
     name: str
     activities: tuple[SyntheticActivity, ...]
+    #: The project's own identifier, where it has one. None for the 20 per
+    #: cent that do not, so the uncomparable path is exercised. Always None
+    #: in an ungated split, which has no origin evidence at all.
+    external_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -180,6 +197,10 @@ class SyntheticEvent:
     transformation: str
     identifier_kind: str
     textless: bool
+    #: The report this event was extracted from. One event per report in
+    #: v1.0, because origin is decided per report. None in an ungated
+    #: split, which has no report layer.
+    report_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -198,6 +219,52 @@ class DatasetCounts:
 
 
 @dataclass(frozen=True)
+class SyntheticReport:
+    """
+    One imported report and the origin evidence it carries.
+
+    Origin truth and matching truth are separate dimensions and are stored
+    separately. `origin_true` says whether the report belongs to the
+    project it was imported into; whether its event corresponds to a
+    planned activity is the event's own `truth_activity_id`. An
+    off-schedule negative is origin-true: the report belongs, the work it
+    describes simply is not a planned activity.
+    """
+
+    report_id: UUID
+    project_id: UUID
+    event_id: UUID
+    origin_true: bool
+    #: The project identifier the report supplied, exactly as it would be
+    #: read from the source.
+    reported_project_id: str | None
+    #: Which generated case this is, for diagnostics.
+    evidence_kind: str
+    #: The state this report's evidence determines, derived here
+    #: independently of `app.origin`, so comparing the two is a real
+    #: check rather than a restatement.
+    expected_state: str
+
+
+@dataclass(frozen=True)
+class OriginCounts:
+    """Realized origin counts. Reported, never assumed."""
+
+    reports: int
+    projects_with_identifier: int
+    projects_without_identifier: int
+    origin_true_reports: int
+    origin_false_reports: int
+    evidence_kinds: Mapping[str, int]
+    expected_states: Mapping[str, int]
+    #: Cross-project reports naming the project they were imported into,
+    #: where that project has an identifier to compare against. These are
+    #: the gate's blind spot: it cannot tell them from a legitimate
+    #: report, and they are generated on purpose so the limit is measured.
+    blind_spot_reports: int
+
+
+@dataclass(frozen=True)
 class SyntheticDataset:
     split: str
     seed: int
@@ -205,6 +272,18 @@ class SyntheticDataset:
     projects: tuple[SyntheticProject, ...]
     events: tuple[SyntheticEvent, ...]
     counts: DatasetCounts
+    #: Empty for an ungated split, which has no report layer.
+    reports: tuple[SyntheticReport, ...] = ()
+    origin_counts: OriginCounts | None = None
+
+    def reports_by_event(self) -> Mapping[UUID, SyntheticReport]:
+        return {report.event_id: report for report in self.reports}
+
+    def project_identifiers(self) -> Mapping[UUID, str | None]:
+        return {
+            project.project_id: project.external_id
+            for project in self.projects
+        }
 
     def activities(self) -> tuple[SyntheticActivity, ...]:
         return tuple(
