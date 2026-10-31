@@ -1,6 +1,6 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `057e9c9` on branch `main`, plus the origin-evidence implementation commit made in the same session.
+Verified against the repository at commit `99d30c7` on branch `main`, plus the origin review and correction commit made in the same session.
 Everything below was confirmed by inspecting files, running tests and
 querying the databases. Test numbers are actual run output, not estimates.
 
@@ -55,6 +55,7 @@ validation     validate values, no database access
 import         persist, with transaction and conflict handling
 extraction     turn report text into progress events
 origin         computed project-origin state: pure, no matcher
+origin gate    admission decision, then review and correction services
 matching       pure scoring: no database, no routing
 routing        outcome and reason classification from a scoring result
 explanations   human-readable evidence, no decisions
@@ -292,6 +293,81 @@ migration, and — the one worth having — that the **upgrade backfills
 nothing**, since an upgrade that wrote rows could silently verify reports
 nobody confirmed.
 
+### 2.10 Project-origin gate — admission, review and correction
+
+The gate's second implementation step.
+
+| File | Responsibility |
+|---|---|
+`backend/app/origin_admission.py` | the admission decision: pure, three outcomes, no matcher import |
+`backend/app/origin_service.py` | reading the stored state, admission for a stored report, confirm / reject / decline, correction, and the approval revalidation guard |
+
+**Admission.** `verified` admits; `unverified` is held for origin review;
+`conflict` is blocked. The three gate outcomes are disjoint from the seven
+routing outcomes and appear nowhere in `OUTCOME_PRECEDENCE`, which a test
+asserts against a pinned copy of that tuple. `candidates_permitted` is
+true only when admitted, and `admit_report_for_matching` writes nothing,
+so a held or blocked report leaves no candidate rows, scores or
+suggestions behind.
+
+**Review.** `confirm_origin` requires an identified reviewer and is
+refused where source metadata already conflicts; `reject_origin` also
+requires a comment, because a rejection blocks the report permanently in
+v1.0; `decline_origin_review` writes nothing at all. A second confirm or
+reject is refused with `AlreadyAsserted`, carrying the existing
+assertion's id, reviewer and timestamp. Confirmation makes a report
+eligible for matching and does **not** extract events or run matching.
+
+**Correction.** `correct_origin_assertion` appends at the next sequence
+with `supersedes_id` set, leaving the superseded row exactly as recorded.
+It requires a reviewer and a reason for either basis, and refuses a
+correction naming an assertion that is no longer effective with
+`StaleCorrection`, which names the current one. A correction may itself be
+corrected. There is no return-to-unverified operation: withdrawing a
+confirmation appends a rejection.
+
+**Audit.** One record per operation, with the contract's own actions —
+`origin_confirmed`, `origin_rejected`, `origin_assertion_corrected` — the
+reviewer as actor, and the computed states either side as before/after. It
+carries no `event_id` and no `decision_id`: an origin statement is about a
+report, not an event and its proposed match, so it is never stored as a
+`ReviewDecision`. The assertion and its audit record commit together.
+
+**Locking.** The report row is locked before the effective assertion is
+read, and the sequence is allocated while the lock is held. The lock is
+**`FOR NO KEY UPDATE`, not `FOR UPDATE`**, and that is load-bearing:
+inserting an assertion takes `FOR KEY SHARE` on the parent report through
+the foreign key, which `FOR UPDATE` would block on its own, so a test
+could not tell whether the service locked anything. This is the pitfall
+recorded in section 7; the lock mode is chosen so that what a test
+observes blocking is the service's own lock.
+
+**Mutation evidence.** `REPORT_LOCK` is a module-level constant so a test
+can remove it. Three tests form the proof: with the lock, a second writer
+blocks and hits its `lock_timeout`; with `REPORT_LOCK` set to `None` the
+same scenario proceeds without waiting, which also shows the
+serialization is not coming from the foreign key; and with the lock
+removed two writers both read an empty history and the second gets a raw
+`IntegrityError` instead of the specified `AlreadyAsserted` refusal,
+showing the uniqueness constraints are backstops rather than the
+mechanism.
+
+**Correction impact.** The outcome and the audit record report the event
+count, the stored match-result count, that applied updates were not
+reversed, and `applied_updates` as **`None` rather than 0** — no approval
+workflow records an applied update yet, so the count is not determinable,
+and 0 would assert that nothing rests on the withdrawn evidence. A
+planned activity is never mutated, asserted by test.
+
+**A test-design trap worth recording.** The services roll back their own
+transaction on failure, as the extraction service already does. In the
+savepoint-based `db_session` that rollback returns to the last commit, so
+setup made only with `flush()` disappears with it — and an assertion
+afterwards that "nothing was written" then passes because the *report*
+had gone. The affected tests now commit their setup through a
+`committed_report` helper and additionally assert the report still
+exists, so the emptiness they check is a real observation.
+
 ---
 
 ## 3. Environment and configuration
@@ -362,7 +438,7 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-550 tests across 24 files.
+627 tests across 26 files.
 
 | File | Tests |
 |---|---|
@@ -371,6 +447,7 @@ truncate or reset the development database as part of a test.
 `test_development_search.py` | 44 |
 `test_origin.py` | 42 |
 `test_synthetic_dataset.py` | 40 |
+`test_origin_review_integration.py` | 56 |
 `test_origin_persistence_integration.py` | 33 |
 `test_matching_routing.py` | 35 |
 `test_evidence_cache.py` | 30 |
@@ -382,6 +459,7 @@ truncate or reset the development database as part of a test.
 `test_progress_report_import.py` | 18 |
 `test_progress_report_segmentation.py` | 17 |
 `test_origin_migration.py` | 27 |
+`test_origin_admission.py` | 21 |
 `test_matching_config.py` | 16 |
 `test_project_identifier.py` | 13 |
 `test_import_validation.py` | 11 |
@@ -474,24 +552,44 @@ benchmark.
     rather than a trigger, so this is the specified behaviour and not a
     defect — but it is not a guarantee, and it should not be described as
     one.
-11. **Nothing consumes the origin state yet.** The gate's admission
-    decision, the review and correction operations, and the gated
-    evaluation are all unimplemented, so computing a state changes no
-    behaviour anywhere in the system today.
+11. **No API endpoints and no HTTP surface for origin review.** Only
+    `GET /health` exists. The contract states that defining the review
+    interaction "does not imply any particular interface", and the project
+    has no router, schema or error-handling conventions to follow yet, so
+    step 2 delivered the service layer and invented no API. Exposing these
+    operations over HTTP is separate work.
+12. **No approval workflow exists, so origin revalidation is an uncalled
+    guard.** `revalidate_origin_for_approval` takes the report lock and
+    recomputes the state, and tests prove it blocks after a correction —
+    but nothing calls it, because no approval service exists to call it
+    from. The contract's requirement that approval revalidate origin
+    inside its transaction is satisfiable only once that workflow is
+    written.
+13. **`applied_updates` in a correction's impact is `None`, not 0.**
+    Nothing records an applied schedule update, so the count is not
+    determinable. Reporting 0 would claim that no applied update rests on
+    the withdrawn evidence, which this system cannot yet know.
+14. **Nothing persists match results, so admission has no persistence path
+    to gate.** `MatchResult` is still written by no service. Admission is
+    the guard a future matching service must call; the rule that a held
+    report leaves no candidate rows is enforced by admission writing
+    nothing, not by a matching service consulting it.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** the origin-evidence
-  implementation commit, preceded by `057e9c9`.
+- **Branch:** `main`. **Latest commit:** the origin review and correction
+  commit, preceded by `99d30c7`.
 - **Working tree:** clean, including untracked files.
-- **`origin/main` is at `29723ea`; `main` is 24 commits ahead and
+- **`origin/main` is at `29723ea`; `main` is 27 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
 
 Unpushed commits, newest first:
 
 ```
+99d30c7 feat: add origin-aware matching admission
+4693ed5 feat: add project origin evidence and computed state
 057e9c9 docs: amend the origin-state precedence so confirmation always works
 52f0912 docs: pre-register the gated evaluation design and criteria
 211e9a4 docs: specify how a project acquires its external identifier
@@ -529,7 +627,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **step 1 implemented**: schema, models, migration `268e19f0b518` and the computed state, with 115 tests. Still unimplemented: the admission decision, review and correction operations, and the gated evaluation. Authorization, applied-update reversal, source correction and identifier change stay undefined |
+Project-origin gate | **steps 1 and 2 implemented**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction and the approval-revalidation guard, with 192 tests. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, a matching service that consults admission, and the gated evaluation |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -556,9 +654,11 @@ pre-registered. The next step is implementation, in the order the contract's
 protocol fixes.** Nothing below may be reordered to get a result sooner:
 
 1. ~~The migration and the computed state~~ — **done**; see section 2.9.
-2. The rest of the gate: the admission decision that keeps matching to
-   verified reports, then the review and correction operations with their
-   report-row locking, assertion sequencing and audit records. **Next.**
+2. ~~Admission, review and correction~~ — **done**; see section 2.10.
+   What this left for later, because no workflow exists to host it: HTTP
+   endpoints, the approval service that must call
+   `revalidate_origin_for_approval`, and a matching service that consults
+   admission before it stores anything.
 3. Extend the generator with the report layer and origin evidence, and the
    metrics and search to match.
 4. Generate the development split under seed `20261103` and run the
@@ -1040,15 +1140,15 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **Continue the gate from step 2.** The gate's design is complete in the
-   contract, section 5, and step 1 — the schema, the models, migration
-   `268e19f0b518` and the computed state — is implemented and tested; see
-   section 2.9. Next is the admission decision, then the review and
-   correction operations. Those do introduce read-then-conditional-write
-   logic, so they need the report row lock, two-connection tests, and a
-   test that fails when the lock is removed. Do not generate any
-   evaluation dataset, do not relax a criterion, and do not change the
-   matcher to improve the benchmark.
+6. **Continue the gate from step 3.** Steps 1 and 2 are implemented and
+   tested; see sections 2.9 and 2.10. Next is the evaluation work: the
+   generator's report layer and origin evidence, then the metrics and
+   search, then the development run under seed `20261103`. Read the
+   pre-registered criteria in the contract first and do not adjust them.
+   Do not generate the held-out split, do not relax a criterion, and do
+   not change the matcher to improve the benchmark. Note that the
+   approval workflow and the matching persistence service are still
+   missing, so the gate is not yet wired into anything that runs.
 7. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
