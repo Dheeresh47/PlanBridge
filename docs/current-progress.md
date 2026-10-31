@@ -525,9 +525,17 @@ code and no migration written. In short:
   mistaken assertion is corrected through a separately defined workflow,
   never overwritten — the same refusal policy as re-extraction.
 - **The state is computed, not stored**, from the observation, the
-  project's identifier and the single assertion, by a five-step ordered
+  project's identifier and the effective assertion, by a five-step ordered
   rule. No `origin_state` column exists, for the same reason routing is
   recomputed: a stored copy could drift from its evidence.
+- **The rule was amended on 2026-10-31**, before any code was written. Its
+  first draft consumed every identifier-supplied case before reaching the
+  assertion, so a human confirmation was ineffective whenever the project
+  had no `external_id` — contradicting three other passages and stranding
+  roughly 11% of the planned dataset in a state no reviewer could clear.
+  The assertion is now evaluated once comparable source evidence is absent.
+  Comparable source evidence still precedes it, and a source conflict is
+  still not overridable.
 - **Source evidence outranks human confirmation, and a conflict is not
   overridable in v1.0.** A confirmation recorded against conflicting source
   metadata is reported as such rather than resolving it.

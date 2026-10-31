@@ -632,6 +632,11 @@ Rules:
   persistence rules already require before the existing-assertion check.
   The unique constraint on `(report_id, sequence)` is the backstop: two
   concurrent writers cannot both allocate the same position.
+- **`supersedes_id` is unique where present.** Two assertions must not both
+  claim to supersede the same one, which would put two rows at the same
+  point in the chain. It is nullable, so a report's first assertion, which
+  supersedes nothing, is unaffected. Like the sequence constraint this is a
+  backstop behind the report row lock, not a replacement for it.
 - **Append-only.** Assertions are never updated or deleted by ordinary
   application operations, on the same terms as audit history.
 - **A human assertion never invents evidence.** It records that a person
@@ -646,35 +651,58 @@ the rule below. This follows the existing decision that routing is computed
 rather than persisted: a stored state would be a second copy able to drift
 from the evidence it summarizes.
 
+Identifiers are **comparable** when the report supplied one and the
+selected project has an `external_id`. Where either is missing there is
+nothing to compare, which is not the same as a comparison that disagreed.
+
 Evaluated in this order, the first applicable outcome being the state:
 
-1. The report supplied an identifier, the selected project has an
-   `external_id`, and the two differ under normalization → `conflict`,
+1. Comparable identifiers that differ under normalization → `conflict`,
    reason `source_identifier_names_another_project`.
-2. The report supplied an identifier, the selected project has an
-   `external_id`, and they are equal → `verified`, basis
+2. Comparable identifiers that match → `verified`, basis
    `source_identifier`.
-3. The report supplied an identifier and the selected project has no
-   `external_id` → `unverified`, reason
-   `project_identifier_not_comparable`.
-4. The report supplied no identifier and an assertion exists → `verified`
-   with basis `human_confirmation`, or `conflict` with reason
+3. An effective human assertion exists → `verified` with basis
+   `human_confirmation`, or `conflict` with reason
    `reviewer_rejected_origin`, according to the assertion's basis.
+4. An identifier was supplied but could not be compared, and no effective
+   assertion exists → `unverified`, reason
+   `project_identifier_not_comparable`.
 5. Otherwise → `unverified`, reason `no_origin_evidence`.
 
 Consequences of that order:
 
-- **Source evidence is evaluated before human confirmation, and a conflict
-  is not overridable in v1.0.** Where the source names another project, a
-  human confirmation does not make the report `verified`. The conflict
-  stands, and an assertion recorded against it is reported as having been
-  made against conflicting source evidence. Overriding explicit source
-  metadata requires its own defined workflow; v1.0 does not provide one.
+- **Comparable source evidence always precedes a human assertion, and a
+  source conflict is not overridable in v1.0.** Where the source names
+  another project, a human confirmation does not make the report
+  `verified`. The conflict stands, and the computed state carries an
+  informational indicator that an assertion was made against conflicting
+  source evidence. Overriding explicit source metadata requires its own
+  defined workflow; v1.0 does not provide one.
+- **An uncomparable identifier does not establish origin by itself, but it
+  does not block a reviewer either.** A reviewer may confirm or reject the
+  origin of such a report, and their assertion decides it. Human
+  confirmation therefore works whether or not the report supplied an
+  identifier, and in particular it works where the project has no
+  `external_id`. An earlier draft of this rule consumed every
+  identifier-supplied case before reaching the assertion, which made a
+  confirmation ineffective for those reports and contradicted three other
+  passages of this document; the order above replaces it.
 - **The state is reproducible.** The same evidence always yields the same
   state, and the state of a report is explainable from stored rows alone.
 - Every state still requires human approval before any schedule update. A
   `verified` origin is a precondition for an actionable match, never an
   authorization.
+
+#### The assertion-against-conflict indicator
+
+Where step 1 applies and an effective assertion also exists, the computed
+state reports that fact alongside the outcome, in the manner routing
+already reports reasons beside a primary outcome.
+
+- It is informational only. The state stays `conflict`.
+- It is not a separate origin state, and it adds no routing outcome.
+- It exists so that a reviewer's assertion against conflicting source
+  metadata is visible rather than silently discarded.
 
 #### Normalization for comparison
 
@@ -723,7 +751,8 @@ Three schema changes, in one migration, which will be the first since
 - `progress_reports.reported_project_id`: nullable.
 - `origin_assertions`: the new table, with its unique constraint on
   `(report_id, sequence)`, a self-referencing foreign key for
-  `supersedes_id`, and foreign keys to the report and the project.
+  `supersedes_id` which is itself unique where present, and foreign keys to
+  the report and the project.
 
 Every addition is nullable or new, so existing rows remain valid and every
 already-imported report reads as `unverified`.
@@ -1381,10 +1410,23 @@ no held-out set generated.
   uninspected.
 - **Minimum sizes, raised:** at least 30 projects, 600 activities, 700
   positives, 350 negatives and 1050 events per split. The increase is
-  required by the gate: only verified-origin events reach the matcher, so
-  roughly 55 per cent of positives are available for the matching metrics,
-  and the 300-claim target would otherwise be unreachable. Sizes are fixed
-  before any run.
+  required by the gate, because only verified-origin events reach the
+  matcher. Sizes are fixed before any run.
+
+  The share available to the matching metrics follows from the proportions
+  above, and an earlier draft of this subsection stated it incorrectly as
+  55 per cent. Verification by source metadata requires both that the
+  report names the project's own code, 55 per cent of origin-true reports,
+  and that the project has an `external_id` at all, 80 per cent of
+  projects: **roughly 44 per cent**, not 55. Reports held as `unverified`
+  are not counted, because reviewer behaviour is not simulated.
+
+  The proportions, the minimum sizes and the criteria are unchanged by this
+  correction; only the arithmetic describing them was wrong. At these sizes
+  the 100-claim hard minimum is comfortably clear, while the 300-claim
+  target may not be reached. If it is not, it is reported as unmet, exactly
+  as the claim-volume guard already requires. **The sizes are not raised
+  after a run to reach the target.**
 - Splitting by project, the disjoint-vocabulary partition, the assertion of
   no shared normalized activity name, and the rule that generated datasets
   are not committed all carry over unchanged, extended by the assertion
