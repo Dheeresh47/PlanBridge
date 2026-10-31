@@ -18,7 +18,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.database import Base
 
@@ -39,14 +39,33 @@ REVIEW_DECISIONS = (
 )
 
 
+class ImmutableProjectIdentifier(ValueError):
+    """Raised on an attempt to change a project identifier already set."""
+
+
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint(
+            "external_id_normalized",
+            name="uq_project_external_id_normalized",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, default=uuid4
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    #: Optional identifier from the source schedule, preserved as supplied.
+    #: Set when the project is created, or never: it is immutable once set,
+    #: because changing it would alter the computed origin state of reports
+    #: already imported.
+    external_id: Mapped[str | None] = mapped_column(String(100))
+    #: The normalized copy that carries the uniqueness constraint. Derived
+    #: here rather than in SQL, so the constraint agrees exactly with the
+    #: comparison that decides origin states.
+    external_id_normalized: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -57,6 +76,39 @@ class Project(Base):
     reports: Mapped[list["ProgressReport"]] = relationship(
         back_populates="project"
     )
+
+    @validates("external_id")
+    def _guard_external_id(self, _key: str, value: str | None):
+        """
+        Keep the identifier immutable and the normalized copy in step.
+
+        Refusing a change here is domain protection, not a database
+        constraint: raw SQL could still alter the column. The contract
+        requires the value to be set at creation or never, so a change is
+        refused rather than silently applied.
+        """
+        from app.origin import normalize_identifier
+
+        current = self.external_id
+        normalized = normalize_identifier(value)
+
+        if value is not None and not normalized:
+            raise ValueError(
+                "A project identifier cannot be blank; pass None where the "
+                "project has none."
+            )
+
+        if current is not None and value != current:
+            raise ImmutableProjectIdentifier(
+                "A project identifier is immutable once set: "
+                f"{current!r} cannot become {value!r}. Changing it would "
+                "alter the computed origin state of reports already "
+                "imported."
+            )
+
+        self.external_id_normalized = normalized or None
+
+        return value
 
 
 class PlannedActivity(Base):
@@ -144,6 +196,10 @@ class ProgressReport(Base):
         String(10), nullable=False
     )
     source_row: Mapped[str | None] = mapped_column(String(100))
+    #: The project identifier the report supplied, stored exactly as read.
+    #: An observation, not an instruction: no origin state is derived from
+    #: it at import, and normalization applies only to a compared copy.
+    reported_project_id: Mapped[str | None] = mapped_column(String(100))
     imported_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
         nullable=False,
@@ -154,6 +210,85 @@ class ProgressReport(Base):
     )
     events: Mapped[list["ProgressEvent"]] = relationship(
         back_populates="report"
+    )
+    origin_assertions: Mapped[list["OriginAssertion"]] = relationship(
+        back_populates="report"
+    )
+
+
+class OriginAssertion(Base):
+    """
+    A reviewer's statement about which project a report belongs to.
+
+    Append-only. A mistaken assertion is superseded by a new row rather
+    than updated or deleted, so the record of who asserted what, and when,
+    survives a correction. Only the effective assertion, the highest
+    sequence, is read when the origin state is computed.
+    """
+
+    __tablename__ = "origin_assertions"
+    __table_args__ = (
+        UniqueConstraint(
+            "report_id", "sequence",
+            name="uq_origin_assertion_report_sequence",
+        ),
+        # Two assertions must not both supersede the same one, which would
+        # put two rows at the same point in the chain. A backstop behind
+        # the report row lock, not a replacement for it.
+        UniqueConstraint(
+            "supersedes_id",
+            name="uq_origin_assertion_supersedes",
+        ),
+        CheckConstraint(
+            "basis IN ('human_confirmation', 'human_rejection')",
+            name="ck_origin_assertion_basis",
+        ),
+        CheckConstraint(
+            "sequence >= 1",
+            name="ck_origin_assertion_sequence_positive",
+        ),
+        # A first assertion has sequence 1 and supersedes nothing; any
+        # later one is a correction and must name what it replaces.
+        CheckConstraint(
+            "(sequence = 1 AND supersedes_id IS NULL) OR "
+            "(sequence > 1 AND supersedes_id IS NOT NULL)",
+            name="ck_origin_assertion_chain",
+        ),
+        Index("ix_origin_assertion_report", "report_id", "sequence"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid4
+    )
+    report_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("progress_reports.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    project_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    basis: Mapped[str] = mapped_column(String(30), nullable=False)
+    reviewer: Mapped[str] = mapped_column(String(150), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    #: Position in this report's assertion history, from 1. Allocated under
+    #: the report's row lock by whatever records an assertion; this step
+    #: adds no such operation.
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    supersedes_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("origin_assertions.id", ondelete="RESTRICT")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        nullable=False,
+    )
+
+    report: Mapped["ProgressReport"] = relationship(
+        back_populates="origin_assertions"
+    )
+    project: Mapped["Project"] = relationship()
+    superseded: Mapped["OriginAssertion | None"] = relationship(
+        remote_side=[id]
     )
 
 

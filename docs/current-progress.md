@@ -1,6 +1,6 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `b4644e0` on branch `main`.
+Verified against the repository at commit `057e9c9` on branch `main`, plus the origin-evidence implementation commit made in the same session.
 Everything below was confirmed by inspecting files, running tests and
 querying the databases. Test numbers are actual run output, not estimates.
 
@@ -54,6 +54,7 @@ readers        parse CSV/XLSX into rows keyed by logical field
 validation     validate values, no database access
 import         persist, with transaction and conflict handling
 extraction     turn report text into progress events
+origin         computed project-origin state: pure, no matcher
 matching       pure scoring: no database, no routing
 routing        outcome and reason classification from a scoring result
 explanations   human-readable evidence, no decisions
@@ -202,29 +203,30 @@ cd backend && .venv/Scripts/python.exe -m evaluation.development_search
 
 ### 2.6 Database tables, models and migrations
 
-All seven tables exist in both databases and match `backend/app/models.py`:
+All eight tables exist in both databases and match `backend/app/models.py`:
 `projects`, `planned_activities`, `progress_reports`, `progress_events`,
-`match_results`, `review_decisions`, `audit_records`, plus
-`alembic_version`.
+`match_results`, `review_decisions`, `audit_records`, `origin_assertions`,
+plus `alembic_version`.
 
-Two migrations, both applied; head is `0e8b1dbb8b0e`:
+Three migrations, all applied to both databases; head is `268e19f0b518`:
 
 ```
 <base> -> 47f8534a1543  create initial database schema
 47f8534a1543 -> 0e8b1dbb8b0e  align activity statuses with project contract
+0e8b1dbb8b0e -> 268e19f0b518  add project origin evidence
 ```
 
 **No migration has been needed since.** `match_results` already stores both
 component scores, the combined score, explanation, rank and matcher version,
 and routing is recomputed rather than persisted.
 
-The project-origin gate changes that: it requires `projects.external_id`,
-`projects.external_id_normalized`, `progress_reports.reported_project_id`
-and a new `origin_assertions` table. That migration is **specified but not
-written** — see the contract, section 5, "Origin evidence representation
-and persistence" and "Project external identifier". It will be the first
-migration since `0e8b1dbb8b0e`, and every addition is nullable or new, so
-no existing row changes meaning except to read as `unverified`.
+The project-origin gate changed that. `268e19f0b518` adds
+`projects.external_id`, `projects.external_id_normalized`,
+`progress_reports.reported_project_id` and the `origin_assertions` table.
+Every addition is nullable or new, nothing is backfilled, and both
+databases were empty before and after it, so no existing row changed
+meaning. Upgrade and downgrade were both exercised against
+`planbridge_test` and the database restored to head; see section 2.9.
 
 ### 2.7 API endpoints
 
@@ -238,6 +240,57 @@ yet used by any route.
 
 **Not started.** `frontend/` is an empty directory with no tracked files, no
 `package.json`, no Vite configuration.
+
+### 2.9 Project-origin evidence — step 1 complete
+
+The gate's first implementation step: the schema, the models, the migration
+and the computed state. **Nothing that consumes the state is implemented.**
+
+| File | Responsibility |
+|---|---|
+`backend/app/origin.py` | the five-step precedence, normalization, effective-assertion selection — pure |
+`backend/app/models.py` | `Project.external_id` / `external_id_normalized`, `ProgressReport.reported_project_id`, `OriginAssertion`, the immutability guard |
+`backend/migrations/versions/268e19f0b518_add_project_origin_evidence.py` | the schema change, reversible |
+
+- **`origin.py` imports nothing from `app.matching`**, not even its
+  normalization helper. The gate exists because similarity cannot
+  establish origin, so a dependency on the matcher would defeat it. The
+  normalization is therefore a deliberate copy, and a test pins the two to
+  the same behaviour so the duplication cannot drift. A second test parses
+  the module's imports and fails on any `app.` dependency.
+- **No `origin_state` column**, asserted by test. The state is computed
+  from the reported identifier, the project's identifier and the effective
+  assertion — the highest `sequence` — exactly as routing is recomputed.
+- **`OriginAssertion` is append-only by constraint:** unique
+  `(report_id, sequence)`, unique `supersedes_id`, and a check that
+  sequence 1 supersedes nothing while any later sequence must name what it
+  replaces.
+- **Immutability is domain protection, not enforcement.** A SQLAlchemy
+  `@validates` guard on `Project.external_id` raises
+  `ImmutableProjectIdentifier` on any change to a value already set, and
+  rejects a blank. Raw SQL could still change the column; see known issue
+  11.
+- **No read-then-conditional-write was introduced**, because assertion
+  creation and correction are later milestones, so this step adds no
+  locking. The one concurrent path it does add is project creation, where
+  the contract states the unique constraint is the mechanism rather than a
+  backstop: there is no parent row to lock. A two-connection test asserts
+  that the constraint serializes two competing claims to one identifier.
+
+Migration `268e19f0b518`, parent `0e8b1dbb8b0e`. Verified by hand against
+`planbridge_test`: upgrade, schema inspection, `downgrade -1` back to
+`0e8b1dbb8b0e` with the table and all three columns gone, then upgrade to
+head again. Then applied to `planbridge` too. Both databases held zero rows
+before and after.
+
+Automated migration tests are **static**, by rule: the contract forbids
+test setup from creating, dropping, truncating or migrating a database, so
+a test may not run `alembic upgrade` itself. They assert the revision
+chain, that every added column is nullable, that upgrade and downgrade
+operation counts balance, that the model constraint names appear in the
+migration, and — the one worth having — that the **upgrade backfills
+nothing**, since an upgrade that wrote rows could silently verify reports
+nobody confirmed.
 
 ---
 
@@ -309,14 +362,16 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-435 tests across 20 files.
+550 tests across 24 files.
 
 | File | Tests |
 |---|---|
 `test_matching.py` | 48 |
 `test_metrics.py` | 44 |
 `test_development_search.py` | 44 |
+`test_origin.py` | 42 |
 `test_synthetic_dataset.py` | 40 |
+`test_origin_persistence_integration.py` | 33 |
 `test_matching_routing.py` | 35 |
 `test_evidence_cache.py` | 30 |
 `test_matching_explanations.py` | 25 |
@@ -326,7 +381,9 @@ truncate or reset the development database as part of a test.
 `test_progress_report_reader.py` | 19 |
 `test_progress_report_import.py` | 18 |
 `test_progress_report_segmentation.py` | 17 |
+`test_origin_migration.py` | 27 |
 `test_matching_config.py` | 16 |
+`test_project_identifier.py` | 13 |
 `test_import_validation.py` | 11 |
 `test_planned_activity_reader.py` | 10 |
 `test_planned_activity_import.py` | 7 |
@@ -410,20 +467,40 @@ benchmark.
 9. **The held-out evaluation cannot run** until a configuration qualifies
    and is frozen under a new matcher version. Seed `20261102` and partition
    B are untouched. The MVP's held-out criterion is therefore unmet.
+10. **`Project.external_id` immutability is enforced in the ORM only.** The
+    `@validates` guard raises on any change through a mapped attribute, but
+    raw SQL, a Core `update()` or a bulk update bypasses it. A database
+    trigger would close that, and the contract asks for domain protection
+    rather than a trigger, so this is the specified behaviour and not a
+    defect — but it is not a guarantee, and it should not be described as
+    one.
+11. **Nothing consumes the origin state yet.** The gate's admission
+    decision, the review and correction operations, and the gated
+    evaluation are all unimplemented, so computing a state changes no
+    behaviour anywhere in the system today.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `b4644e0`, plus this
-  documentation commit.
+- **Branch:** `main`. **Latest commit:** the origin-evidence
+  implementation commit, preceded by `057e9c9`.
 - **Working tree:** clean, including untracked files.
-- **`origin/main` is at `29723ea`; `main` is 14 commits ahead and
+- **`origin/main` is at `29723ea`; `main` is 24 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
 
 Unpushed commits, newest first:
 
 ```
+057e9c9 docs: amend the origin-state precedence so confirmation always works
+52f0912 docs: pre-register the gated evaluation design and criteria
+211e9a4 docs: specify how a project acquires its external identifier
+b53e56b docs: specify origin assertion correction
+210da3a docs: specify the origin review interaction
+61e69fc docs: specify origin gate behaviour per state
+2dd0ee1 docs: specify origin evidence representation and persistence
+ed747e0 docs: decide project-origin verification as a separate gate
+be010e3 docs: record the failed development selection round
 b4644e0 feat: implement development matching evaluation and selection
 da90962 feat: implement synthetic evaluation metrics
 196ec81 docs: record current progress and handoff state
@@ -452,7 +529,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **design complete; no code** — policy, evidence and persistence, per-state behaviour, review interaction, correction, the project identifier and the pre-registered evaluation are all frozen in the contract. Authorization, applied-update reversal, source correction and identifier change stay undefined and off the critical path. No code, no migration |
+Project-origin gate | **step 1 implemented**: schema, models, migration `268e19f0b518` and the computed state, with 115 tests. Still unimplemented: the admission decision, review and correction operations, and the gated evaluation. Authorization, applied-update reversal, source correction and identifier change stay undefined |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
 Human review workflow | not started |
@@ -478,15 +555,17 @@ The six-step evaluation plan, with steps 1-5 done:
 pre-registered. The next step is implementation, in the order the contract's
 protocol fixes.** Nothing below may be reordered to get a result sooner:
 
-1. Implement the gate: the migration, the computed state, the admission
-   decision, the review and correction operations.
-2. Extend the generator with the report layer and origin evidence, and the
+1. ~~The migration and the computed state~~ — **done**; see section 2.9.
+2. The rest of the gate: the admission decision that keeps matching to
+   verified reports, then the review and correction operations with their
+   report-row locking, assertion sequencing and audit records. **Next.**
+3. Extend the generator with the report layer and origin evidence, and the
    metrics and search to match.
-3. Generate the development split under seed `20261103` and run the
+4. Generate the development split under seed `20261103` and run the
    development search over the unchanged 420-cell grid.
-4. Only if a configuration qualifies, freeze it under a new matcher version
+5. Only if a configuration qualifies, freeze it under a new matcher version
    and commit it.
-5. Only then generate the held-out split under seed `20261104` and run it
+6. Only then generate the held-out split under seed `20261104` and run it
    once.
 
 A failing held-out run is reported as a failure with its error cases, never
@@ -961,15 +1040,15 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **The next step is specification, not code.** Development selection
-   failed, the limitation is accepted, and the response is decided: a
-   separate project-origin gate, frozen in the contract, section 5. What
-   remains undefined is listed in section 6 — representation and
-   persistence of origin evidence, per-state behaviour and review
-   interaction, how evaluation exercises the gate, and the revised
-   criteria. Specify those before writing any of it. Do not implement the
-   gate yet, do not generate any evaluation dataset, do not relax a
-   criterion, and do not change the matcher to improve the benchmark.
+6. **Continue the gate from step 2.** The gate's design is complete in the
+   contract, section 5, and step 1 — the schema, the models, migration
+   `268e19f0b518` and the computed state — is implemented and tested; see
+   section 2.9. Next is the admission decision, then the review and
+   correction operations. Those do introduce read-then-conditional-write
+   logic, so they need the report row lock, two-connection tests, and a
+   test that fails when the lock is removed. Do not generate any
+   evaluation dataset, do not relax a criterion, and do not change the
+   matcher to improve the benchmark.
 7. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
