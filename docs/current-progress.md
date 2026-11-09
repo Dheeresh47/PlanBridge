@@ -1,6 +1,6 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `99d30c7` on branch `main`, plus the origin review and correction commit made in the same session.
+Verified against the repository at commit `d865f06` on branch `main`.
 Everything below was confirmed by inspecting files, running tests and
 querying the databases. Test numbers are actual run output, not estimates.
 
@@ -368,6 +368,100 @@ had gone. The affected tests now commit their setup through a
 `committed_report` helper and additionally assert the report still
 exists, so the emptiness they check is a real observation.
 
+### 2.11 Gated evaluation — run, and a configuration qualified
+
+| File | Responsibility |
+|---|---|
+`backend/evaluation/gated_dataset.py` | the report layer, origin evidence, project identifiers, gated validation |
+`backend/evaluation/gated_metrics.py` | gate metrics and the human-confirmation envelope |
+`backend/evaluation/gated_search.py` | the 420-cell search across both envelope ends |
+
+Added **alongside** the ungated framework, not replacing it. The ungated
+splits keep their seeds, sizes and rows exactly as the failed round
+produced them — a test pins 600 events, 400 positives, 200 negatives and
+no report layer — because that result is the record of the ungated
+system. Origin evidence is drawn from its own random stream, so
+activities, text and reported activity identifiers are untouched.
+
+**Dataset, realized counts.** Seed `20261103`, partition A. The
+pre-registered minimums do not divide evenly by 30 projects and a minimum
+is a floor, so: **30 projects, 600 activities, 1080 events, 720
+positives, 360 negatives, 7 textless**. One report per event, 1080
+reports. 24 of 30 projects carry an identifier (the 80 per cent share);
+902 reports are origin-true and 178 origin-false.
+
+Evidence kinds as generated: 500 own code, 422 none, 52 another
+project's code, 61 the described project's code, 30 a nonexistent code,
+15 the selected project's own code.
+
+**Origin truth and matching truth are independent.** An off-schedule
+negative is origin-**true** — the report belongs, the work simply is not
+planned — so only cross-project reports are origin-false. The contract
+does not place a textless negative either way; it is treated as
+origin-true and the reading is recorded in code, not assumed silently.
+
+**Gate results.** Classification exactness **1.0 (1080/1080)**, the one
+gate criterion, computed by comparing the production
+`compute_origin_state` against a derivation the generator makes
+independently. Characterization, not criteria: false-verified **0.0370
+(15/405)**, wrongly-blocked **0.0499 (45/902)**, held **0.5111
+(552/1080)**, not-comparable **0.0365 (20/548)**.
+
+**The blind spot is real and measured.** All 15 cross-project reports
+that name the project they were imported into were verified. The gate
+cannot detect them, and every false-verified report is one of them. No
+synthetic threshold changes that; it is the gate's ceiling.
+
+**Envelope.** 405 events admitted where no held report is ever confirmed,
+872 where every held report is confirmed correctly. Criteria are checked
+at both ends; a configuration qualifies only across the whole envelope.
+Reviewer behaviour is not simulated anywhere.
+
+**Search result: 168 of 420 configurations qualified.** All 252
+rejections were the false-strong-match rate, at one end or both.
+Selected, by the unchanged rule reading the pessimistic end: **fuzzy
+0.60 / TF-IDF 0.40, accept floor 0.65, margin 0.05, candidate floor
+0.10**, frozen as `planbridge-matcher-2`, fingerprint
+`3531abb9325096c53ecb28212167e16ffda93ca6474cba96d1a74f58e4d27806`. An
+independent recomputation of the tie-break agrees with the selection.
+
+| | Pessimistic | Optimistic |
+|---|---|---|
+Admitted events | 405 | 872 |
+Top-1 accuracy | 0.9621 (305/317) | 0.9592 (659/687) |
+Stored-candidate recall | 1.0000 (317/317) | 1.0000 (687/687) |
+False-strong-match rate | **0.0401 (11/274)** | 0.0200 (12/599) |
+95% Wilson interval | **[0.0226, 0.0704]** | [0.0115, 0.0347] |
+Strong claims | 274 (target 300 **unmet**) | 599 (target met) |
+Escalation over positives | 0.1703 (54/317) | 0.1456 (100/687) |
+
+**Two qualifications, recorded rather than left to be discovered.** The
+pessimistic interval's upper bound, 0.0704, is **above the 0.05 limit**,
+so that end is a borderline pass on the point estimate rather than a
+clean one — which is exactly why the contract requires the interval to be
+reported. And the **300-claim target is unmet** at that end with 274
+claims, though the 100-claim hard minimum is comfortably met. Neither
+blocks qualification under the criteria as pre-registered, and neither
+was relaxed.
+
+The gate did move the number it was adopted for: the ungated round's best
+false-strong-match rate was 0.0754 and every one of 420 cells failed;
+here 168 qualify. **That is not by itself evidence that matching
+improved**, as the contract warns — the gate removes foreign reports
+before they reach the matcher, and top-1 accuracy is essentially
+unchanged at 0.96.
+
+Runtime: 135.8 s for 420 configurations across both ends. The report is
+regenerable and not committed:
+
+```bash
+cd backend && .venv/Scripts/python.exe -m evaluation.gated_search
+```
+
+**The held-out split was not generated, read or inspected.** Seeds
+`20261102` and `20261104` are untouched, and the held-out run awaits
+separate authorization.
+
 ---
 
 ## 3. Environment and configuration
@@ -438,7 +532,7 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-627 tests across 26 files.
+698 tests across 27 files.
 
 | File | Tests |
 |---|---|
@@ -447,6 +541,7 @@ truncate or reset the development database as part of a test.
 `test_development_search.py` | 44 |
 `test_origin.py` | 42 |
 `test_synthetic_dataset.py` | 40 |
+`test_gated_evaluation.py` | 71 |
 `test_origin_review_integration.py` | 56 |
 `test_origin_persistence_integration.py` | 33 |
 `test_matching_routing.py` | 35 |
@@ -569,7 +664,22 @@ benchmark.
     Nothing records an applied schedule update, so the count is not
     determinable. Reporting 0 would claim that no applied update rests on
     the withdrawn evidence, which this system cannot yet know.
-14. **Nothing persists match results, so admission has no persistence path
+14. **`planbridge-matcher-2` is frozen but is not the default.**
+    `CURRENT_MATCHER_VERSION` is still version 1, the provisional one.
+    Freezing records a selected configuration; promoting it changes what
+    every future match is scored with, and the matching tests encode the
+    provisional weights. Promotion is a separate, explicit decision.
+15. **The gated qualification is borderline at the pessimistic end.** The
+    false-strong-match point estimate is 0.0401 against a 0.05 limit, but
+    its 95 per cent interval reaches 0.0704, and the 300-claim target is
+    unmet there at 274 claims. The criteria as pre-registered are met and
+    nothing was relaxed, but this should not be described as a clean pass.
+16. **The gate's improvement is not a matching improvement.** 168 of 420
+    cells now qualify where none did before, but the gate achieves that by
+    keeping foreign reports away from the matcher; top-1 accuracy is
+    essentially unchanged at 0.96. The contract warns against reading the
+    one as the other.
+17. **Nothing persists match results, so admission has no persistence path
     to gate.** `MatchResult` is still written by no service. Admission is
     the guard a future matching service must call; the rule that a held
     report leaves no candidate rows is enforced by admission writing
@@ -627,9 +737,9 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **steps 1 and 2 implemented**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction and the approval-revalidation guard, with 192 tests. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, a matching service that consults admission, and the gated evaluation |
+Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, and a matching service that consults admission |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **must not run**: no configuration qualified, so none is frozen; a gated design needs a new split under a new seed |
+Held-out evaluation | **awaiting authorization**: a configuration now qualifies and is frozen as `planbridge-matcher-2`, so the gated held-out run under seed `20261104` is the next evaluation step. It has not been generated, read or inspected |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -659,14 +769,14 @@ protocol fixes.** Nothing below may be reordered to get a result sooner:
    endpoints, the approval service that must call
    `revalidate_origin_for_approval`, and a matching service that consults
    admission before it stores anything.
-3. Extend the generator with the report layer and origin evidence, and the
-   metrics and search to match.
-4. Generate the development split under seed `20261103` and run the
-   development search over the unchanged 420-cell grid.
-5. Only if a configuration qualifies, freeze it under a new matcher version
-   and commit it.
-6. Only then generate the held-out split under seed `20261104` and run it
-   once.
+3. ~~The gated evaluation and the development search~~ — **done**; a
+   configuration qualified and is frozen. See section 2.11.
+4. ~~Generate the development split under seed `20261103` and run the
+   search~~ — **done**: 168 of 420 configurations qualified.
+5. ~~Freeze the selected configuration~~ — **done**: `planbridge-matcher-2`,
+   fingerprint `3531abb9…`, committed before any held-out run.
+6. Generate the held-out split under seed `20261104` and run it **once**.
+   **Awaiting separate authorization**; not started.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -895,9 +1005,15 @@ fitted to a result:
 - **New seeds and raised minimums:** development `20261103` partition A,
   held-out `20261104` partition B; at least 30 projects, 600 activities,
   700 positives, 350 negatives, 1050 events. The increase is forced by the
-  gate — only ~55% of positives reach the matcher, so the 300-claim target
-  would otherwise be unreachable. **`20261102` is retired ungenerated and
-  uninspected.**
+  gate, because only verified-origin events reach the matcher.
+  **`20261102` is retired ungenerated and uninspected.**
+
+  An earlier draft put the matcher-available share at ~55%, which was
+  wrong: verification needs both the right code and a project that has an
+  identifier, so it is ~44%. The realized run bears that out — 317 of 720
+  positives admitted at the pessimistic end, 44.0% — and the 300-claim
+  target was indeed missed there, at 274 claims against a 100-claim hard
+  minimum. See section 2.11.
 
 Still undefined, and deliberately out of the gate's critical path:
 
@@ -907,7 +1023,9 @@ Still undefined, and deliberately out of the gate's critical path:
 4. The workflow for changing or late-setting a project identifier.
 
 Only after that: a new development split, a development selection that
-succeeds, and only then a new held-out split under a different seed.
+succeeds, and only then a new held-out split under a different seed. The
+first two have since happened — see section 2.11 — and the held-out split
+awaits separate authorization.
 
 These remain true and are not open to negotiation:
 
@@ -916,9 +1034,12 @@ These remain true and are not open to negotiation:
   split from a new seed.
 - The false-strong-match requirement stays at 0.05, and no other
   constraint or grid value may be relaxed to obtain a pass.
-- `planbridge-matcher-1` stays provisional and is not evaluation-approved.
-  The gate decides whether its recommendations may proceed; it does not
-  change its scoring, ranking or thresholds.
+- `planbridge-matcher-1` stays provisional and is not evaluation-approved,
+  and it is still the default. The gate decides whether its
+  recommendations may proceed; it does not change its scoring, ranking or
+  thresholds. The gated run has since selected and frozen
+  `planbridge-matcher-2`, which is not the default; see section 2.11 and
+  known issue 14.
 - The failed development result must not be reused as evidence that the
   gated design works. It measured a system without a gate.
 
@@ -1057,7 +1178,9 @@ autonomous schedule change; it records and surfaces them instead.
   verification, if it is wanted, needs its own stated requirement and its
   own independent evaluation.
 - **Selecting the best-scoring configuration and calling it approved** —
-  rejected; no configuration qualified, so none is approved.
+  rejected in the ungated round, where no configuration qualified, so none
+  was approved. The gated round later produced a genuine qualification
+  under the same unrelaxed criteria; see section 2.11.
 - **A unique constraint on report text** — rejected; a report may
   legitimately restate a statement, and segmentation gives identical lines
   identical text.
