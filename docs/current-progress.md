@@ -1,6 +1,6 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `d865f06` on branch `main`.
+Verified against the repository at commit `2e752c2` on branch `main`, plus the held-out evaluation commit made in the same session.
 Everything below was confirmed by inspecting files, running tests and
 querying the databases. Test numbers are actual run output, not estimates.
 
@@ -458,9 +458,115 @@ regenerable and not committed:
 cd backend && .venv/Scripts/python.exe -m evaluation.gated_search
 ```
 
-**The held-out split was not generated, read or inspected.** Seeds
-`20261102` and `20261104` are untouched, and the held-out run awaits
-separate authorization.
+**The held-out split was not generated, read or inspected** at this
+point. Seed `20261102` remains untouched; `20261104` was generated later,
+once, for the authorized held-out run recorded in section 2.12.
+
+### 2.12 Held-out evaluation — ran once, and **FAILED**
+
+| File | Responsibility |
+|---|---|
+`backend/evaluation/held_out.py` | one configuration, one split, one run: no search, no selection, no tuning |
+
+Authorized and run **exactly once** on 2026-11-09, against
+`planbridge-matcher-2`, fingerprint `3531abb9…`, named explicitly rather
+than taken from the current default.
+
+**Pre-flight, all five checks passed:** clean working tree at `2e752c2`;
+frozen version is `planbridge-matcher-2`; its fingerprint matched exactly;
+the criteria were re-read from the contract before running; and seed
+`20261104` had never been generated — every call site passed
+`GATED_DEVELOPMENT`, the constant appeared only in the registry and in
+tests asserting its value, and no dataset artifact was ever committed.
+
+**The runner was proved on development data first.** It is
+split-agnostic for exactly that reason: run against `20261103` it
+reproduced the development search's figures for the selected
+configuration to the digit — 0.0401 (11/274), interval [0.0226, 0.0704],
+top-1 0.9621 (305/317). Only then was it pointed at held-out data, so the
+single run was not also a debugging session.
+
+**Dataset.** Seed `20261104`, partition B. Hash
+`fa600e4dc57eba4a1c0dce4e22fb052bf3be561616e3dc3c5974d9c56521baa5`. 30
+projects, 600 activities, 1080 events, 720 positives, 360 negatives, 7
+textless, 1080 reports, 24 projects with an identifier. 903 origin-true,
+177 origin-false. **21 blind-spot reports** (development had 15).
+
+**Gate.** Classification exactness **1.0 (1080/1080)** — passed.
+Characterization: false-verified **0.0511 (21/411)**, wrongly-blocked
+**0.0432 (39/903)**, held **0.5139 (555/1080)**, not-comparable **0.0523
+(29/554)**. All 21 blind-spot reports were verified, again the whole of
+the false-verified numerator.
+
+**Envelope.** 411 events admitted pessimistically, 885 optimistically.
+
+| | Pessimistic | Optimistic |
+|---|---|---|
+Admitted events | 411 | 885 |
+Positives / negatives | 313 / 98 | 689 / 196 |
+Top-1 accuracy | 0.9617 (301/313) | 0.9637 (664/689) |
+Stored-candidate recall | 1.0000 (313/313) | 1.0000 (689/689) |
+False-strong-match rate | **0.0605 (17/281)** | 0.0364 (22/605) |
+95% Wilson interval | **[0.0381, 0.0947]** | [0.0241, 0.0544] |
+Strong claims | 281 — target 300 unmet | 605 — target met |
+Escalation over positives | 0.1565 (49/313) | 0.1538 (106/689) |
+Escalation over events | 0.3163 (130/411) | 0.3164 (280/885) |
+Scored recall @5 / @3 | 1.0000 / 0.9968 | 1.0000 / 0.9956 |
+Pruning loss | 0.0000 (0/313) | 0.0000 (0/689) |
+Negative strong-claim rate | 0.1735 (17/98) | 0.1122 (22/196) |
+Textless subgroup | 4 events, 4 escalated, 0 claims | 7 events, 7 escalated, 0 claims |
+
+**Criteria: 8 of 9 passed. One failed.**
+
+| Criterion | Pessimistic | Optimistic |
+|---|---|---|
+Gate classification exactness = 1.0 | **PASS** (1080/1080) | — |
+FSMR ≤ 0.05 | **FAIL** — 0.0605 | PASS — 0.0364 |
+Strong claims ≥ 100 | PASS — 281 | PASS — 605 |
+Stored-candidate recall ≥ 0.90 | PASS — 1.0000 | PASS — 1.0000 |
+Escalation ≤ 0.40 | PASS — 0.1565 | PASS — 0.1538 |
+
+Criterion 5 requires each of criteria 2 to 4 to hold **across the whole
+envelope**, so one end failing is a failed run. All three leakage checks
+passed: no shared project, no shared normalized activity name, no shared
+project identifier.
+
+**RESULT: FAIL.** The run is not repeated against this data, no threshold
+was relaxed, nothing was retuned on these results, and
+`planbridge-matcher-2` **must not be described as held-out validated**.
+It also was not promoted to the default.
+
+**Comparison with development.**
+
+| | Development | Held-out |
+|---|---|---|
+FSMR, pessimistic | 0.0401 (11/274) | **0.0605 (17/281)** |
+95% interval | [0.0226, 0.0704] | [0.0381, 0.0947] |
+FSMR, optimistic | 0.0200 (12/599) | 0.0364 (22/605) |
+Top-1, pessimistic | 0.9621 | 0.9617 |
+Blind-spot reports | 15 | 21 |
+False-verified | 0.0370 (15/405) | 0.0511 (21/411) |
+
+**The development interval predicted this.** Its upper bound was 0.0704
+and the held-out rate came in at 0.0605 — inside it. The development
+point estimate of 0.0401 was the optimistic reading of a borderline
+result, which is why the contract requires the interval to be reported
+and why that qualification was recorded with the frozen configuration
+rather than left implicit. Retrieval is unchanged between the splits
+(top-1 0.9617 against 0.9621, recall 1.0 in both); what moved is the
+number of blind-spot reports, 21 against 15, and every false strong match
+in both runs is a negative.
+
+**The contract's permitted responses**, neither of which is taken here
+because it is not this session's call: accept and document the
+limitation, or change the design and evaluate against a **new** held-out
+split from a **new** seed, with criteria pre-registered before that run.
+A rerun against `20261104` is not a held-out result and will not be
+reported as one.
+
+Runtime 3.1 s. The report is regenerable, and the **data** is verifiable
+without another evaluation: a test regenerates the held-out split and
+pins its hash, deliberately without computing any metric.
 
 ---
 
@@ -532,7 +638,7 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-698 tests across 27 files.
+717 tests across 28 files.
 
 | File | Tests |
 |---|---|
@@ -542,6 +648,7 @@ truncate or reset the development database as part of a test.
 `test_origin.py` | 42 |
 `test_synthetic_dataset.py` | 40 |
 `test_gated_evaluation.py` | 71 |
+`test_held_out.py` | 19 |
 `test_origin_review_integration.py` | 56 |
 `test_origin_persistence_integration.py` | 33 |
 `test_matching_routing.py` | 35 |
@@ -669,11 +776,11 @@ benchmark.
     Freezing records a selected configuration; promoting it changes what
     every future match is scored with, and the matching tests encode the
     provisional weights. Promotion is a separate, explicit decision.
-15. **The gated qualification is borderline at the pessimistic end.** The
-    false-strong-match point estimate is 0.0401 against a 0.05 limit, but
-    its 95 per cent interval reaches 0.0704, and the 300-claim target is
-    unmet there at 274 claims. The criteria as pre-registered are met and
-    nothing was relaxed, but this should not be described as a clean pass.
+15. **The gated qualification was borderline at the pessimistic end, and
+    the held-out run then failed there.** Development: point estimate
+    0.0401 against a 0.05 limit with a 95 per cent interval reaching
+    0.0704. Held-out: **0.0605, a failure**, inside that interval. The
+    interval was the honest reading all along. See section 2.12.
 16. **The gate's improvement is not a matching improvement.** 168 of 420
     cells now qualify where none did before, but the gate achieves that by
     keeping foreign reports away from the matcher; top-1 accuracy is
@@ -684,20 +791,35 @@ benchmark.
     the guard a future matching service must call; the rule that a held
     report leaves no candidate rows is enforced by admission writing
     nothing, not by a matching service consulting it.
+18. **`planbridge-matcher-2` is frozen but is NOT held-out validated.**
+    Its one held-out run failed a criterion. It must not be described as
+    evaluation-approved end to end, and the open promotion question is
+    now a question about a configuration with a failed held-out result.
+19. **Seed `20261104` is spent.** It has been generated and evaluated
+    once. A rerun against it is not a held-out result; a revised design
+    needs a new seed with criteria pre-registered before that run.
+20. **The gate's blind spot drives the failure.** All 21 held-out
+    blind-spot reports were verified, and every false strong match in
+    both runs is a negative. The limit is structural: the gate cannot
+    detect a foreign report carrying the selected project's own code.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** the origin review and correction
-  commit, preceded by `99d30c7`.
+- **Branch:** `main`. **Latest commit:** the held-out evaluation commit,
+  preceded by `2e752c2`.
 - **Working tree:** clean, including untracked files.
-- **`origin/main` is at `29723ea`; `main` is 27 commits ahead and
+- **`origin/main` is at `29723ea`; `main` is 31 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
 
 Unpushed commits, newest first:
 
 ```
+2e752c2 docs: record the gated evaluation result and the frozen selection
+d865f06 feat: freeze the configuration the gated search selected
+ba0c9c5 feat: add the gated evaluation and its development search
+171b043 feat: add origin review, correction and approval revalidation
 99d30c7 feat: add origin-aware matching admission
 4693ed5 feat: add project origin evidence and computed state
 057e9c9 docs: amend the origin-state precedence so confirmation always works
@@ -739,7 +861,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 |---|---|
 Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, and a matching service that consults admission |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **awaiting authorization**: a configuration now qualifies and is frozen as `planbridge-matcher-2`, so the gated held-out run under seed `20261104` is the next evaluation step. It has not been generated, read or inspected |
+Held-out evaluation | **ran once and failed**: the false-strong-match rate was 0.0605 at the pessimistic end against a 0.05 limit. Not rerun, nothing retuned. A revised design needs a new split under a new seed. See section 2.12 |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -775,8 +897,11 @@ protocol fixes.** Nothing below may be reordered to get a result sooner:
    search~~ — **done**: 168 of 420 configurations qualified.
 5. ~~Freeze the selected configuration~~ — **done**: `planbridge-matcher-2`,
    fingerprint `3531abb9…`, committed before any held-out run.
-6. Generate the held-out split under seed `20261104` and run it **once**.
-   **Awaiting separate authorization**; not started.
+6. ~~Generate the held-out split under seed `20261104` and run it once~~
+   — **done, and it failed**: FSMR 0.0605 at the pessimistic end against
+   the 0.05 limit. See section 2.12. Seed `20261104` is now spent: a
+   revised design evaluates against a new split from a new seed, with
+   criteria pre-registered before that run.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -1263,15 +1388,18 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **Continue the gate from step 3.** Steps 1 and 2 are implemented and
-   tested; see sections 2.9 and 2.10. Next is the evaluation work: the
-   generator's report layer and origin evidence, then the metrics and
-   search, then the development run under seed `20261103`. Read the
-   pre-registered criteria in the contract first and do not adjust them.
-   Do not generate the held-out split, do not relax a criterion, and do
-   not change the matcher to improve the benchmark. Note that the
-   approval workflow and the matching persistence service are still
-   missing, so the gate is not yet wired into anything that runs.
+6. **The evaluation is finished, and it ended in a failed held-out run.**
+   Sections 2.9 to 2.12 record the gate's implementation, the development
+   search that selected `planbridge-matcher-2`, and the single held-out
+   run that **failed** on the false-strong-match rate at the pessimistic
+   end (0.0605 against 0.05). **Do not rerun seed `20261104`** — it is
+   spent, and a rerun is not a held-out result. Do not relax a criterion,
+   do not retune the frozen configuration on held-out numbers, and do not
+   describe matcher-2 as held-out validated. The next decision is the
+   user's: accept and document the limitation, or change the design and
+   pre-register criteria for a new split under a new seed. The approval
+   workflow, matching persistence and the HTTP surface are still missing,
+   so the gate is not wired into anything that runs.
 7. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
