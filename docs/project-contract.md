@@ -2283,33 +2283,415 @@ Two new seeds are required: a development seed **D** and a held-out seed
 **H**. **Neither is chosen in this amendment**, and neither may equal a
 seed listed under "Retired splits".
 
+**Who decides what, stated once to prevent a later misreading.** Authority
+over the *procedure* and authority over the *values* are separate:
+
+| | Who |
+|---|---|
+Approving the method, the range, the exclusions and the assertions | the **user**, in commit B1 |
+**Authorizing** commit B2 to execute | the **user**, explicitly |
+**Selecting the values** of D and H | the **pre-registered `secrets.randbelow` procedure** — ten ordered candidate pairs, first passing Stage A |
+Recording the values, with their verbatim output | commit B2 |
+
+**No one hand-picks D or H** — not the user, not an implementer, not a
+session. A hand-picked value would void the pre-registration, because the
+whole claim the procedure makes is that the values were not chosen by
+anybody with an interest in the result. The user's authority is to permit
+the draw and to approve what it recorded, never to choose its output.
+
 **Three phases, in order.** The phases separate approving this
 documentation from pre-registering the seeds from running anything, so
 that no single step both decides a parameter and uses it:
 
 | Phase | Content | Gate to leave the phase |
 |---|---|---|
-**A — Contract approval** | Incorporate every correction; present the complete documentation diff; wait for **explicit approval**. Only then may the documentation be committed. **No seed is selected in this phase.** | the documentation is approved and committed |
-**B — Pre-registration** | Select and record **D** and **H** in this document, before either dataset exists; confirm neither equals `20261103` or `20261104`; commit the updated pre-registration. | both seeds are committed |
-**C — Implementation and evaluation** | The eight steps below, in order. | — |
+**A — Contract approval** | Incorporate every correction; present the complete documentation diff; wait for **explicit approval**. Only then may the documentation be committed. The commit puts into force the corrected **matcher evaluation** criteria and configuration selection rule (gates **G1 to G5** and the **P1 to P4** preference order, which judge matcher configurations and say nothing about seeds), the **custody rules**, the **seed-authority clarification** and this phase order; it carries the seed-selection method and its assertions only as **approved draft wording, not as a pre-registration**. **No seed is selected in this phase, and no draw is permitted.** | the documentation is approved and committed |
+**C, steps 1 to 3 — Prerequisites** | The confirmations, the lexicon freeze and the generator and evaluation work. **No dataset is generated.** | the generator is final and committed |
+**B — Pre-registration** | Two commits, in order: **B1** commits the finalized seed-selection *method* and the full set of structural assertions — this commit **is** the pre-registration, and it contains no drawn value; **B2** executes the draw and records the values with their verbatim output. The text B1 registers is the draft in "Phase B1 pre-registration draft" below. | both seeds are committed |
+**C, steps 4 to 8 — Evaluation** | The remaining steps, in order. | — |
 
-Phase C's steps:
+**Phase B sits between Phase C steps 3 and 4, and the reason is
+mechanical.** The generator draws from a single sequential random stream.
+Adding the locator work at step 3 inserts draws into that stream and
+therefore **changes the dataset any given seed produces**. A candidate
+pair validated before step 3 would have been validated against a
+different dataset from the one step 4 generates — a different hash, and
+possibly a different blind-spot count. Ordering the draw after the
+generator is final is what makes the Stage A record describe the data the
+evaluation actually uses.
+
+It follows that **any change to the generator after Phase B invalidates
+the Stage A record.** The response is to re-run Stage A validation
+against the pre-declared pairs in their existing order, recording the new
+results. It is **not** to draw new seeds: re-validation preserves the
+pre-registration, re-drawing destroys it.
+
+Phase C's steps, with Phase B between steps 3 and 4:
 
 | Step | Action | Committed before the next step? |
 |---|---|---|
-1 | Confirm this contract carries every threshold, the gates and preferences, the interval method and safeguard, the locator rule, the mechanism split, the grid, the minimum sizes, and **seeds D and H as recorded in Phase B**. | **yes, in Phase B** |
+1 | Confirm this contract carries every threshold, the gates and preferences, the interval method and safeguard, the locator rule, the mechanism split, the grid and the minimum sizes. **The seeds are not confirmed here**: under the revised ordering Phase B has not yet run, so step 1 cannot reference them. They are confirmed at the start of step 4. | **yes** |
 2 | Freeze and version the locator lexicon and its alias table. | **yes** |
 3 | Implement the locator rule and the evaluation changes. No dataset is generated. | **yes** |
-4 | Generate the development split under **D**, including out-of-lexicon locator schemes, with the leakage and coverage assertions checked. Record its dataset hash. | yes |
+4 | Confirm **D** and **H** are recorded from Phase B. Regenerate the development split under **D** and **confirm its dataset hash equals the one recorded by Stage A validation**; a mismatch means the generator changed after Phase B and halts the round. | yes |
 5 | Run the development search. Report by mechanism, with the sensitivity scenarios, the locator abstention, conflict and true-claim-sacrifice figures, and the design-effect diagnostic. | yes |
 6 | **If and only if** a configuration is eligible: freeze it under a new matcher version and commit it, with its fingerprint and every development figure. **This is the freeze point.** | **yes** |
-7 | Generate the held-out split under **H**, under the same frozen lexicon and with its own out-of-lexicon schemes and assertions, and run it **once**. Record its dataset hash. | yes |
+7 | Generate the held-out split under **H**, under the same frozen lexicon. Apply **Stage B structural acceptance** before the run: it is a mandatory gate, not a check. Then run it **once**. Record its dataset hash. | yes |
 8 | Report the outcome, pass or fail, with every denominator. | — |
 
 **Held-out generation may not begin before step 6 has completed** — that
 is, before a development configuration has been frozen and every piece of
 required evidence below has been committed. Steps 4 to 8 are not
 reorderable, and the lexicon frozen at step 2 is the one both splits use.
+
+#### Custody of the held-out seed and its data
+
+**Resolved 2026-11-10, and in force from the Phase A commit.** This rule
+binds independently of the B1 pre-registration: it settles what becomes of
+**H** and of its generated split, which the staged-validation design
+previously left open. It refers to **Stage A** and **Stage B**, which are
+defined in "Phase B1 pre-registration draft" below; the custody rule
+applies to whatever those stages are when B1 registers them.
+
+**H is spent the moment held-out dataset generation begins.** Not when the
+run completes, not when a result is produced — at the start of generation.
+The rule is deliberately early, because the alternative invites arguing
+after the fact that a seed whose data was generated but not fully used
+remains "unused".
+
+**If Stage B fails, the generated held-out dataset is quarantined.** It is
+not deleted and not reused:
+
+- The dataset's **hash is preserved**, together with the **failure
+  evidence**: which assertion failed, with what values, and the counts
+  behind it.
+- The dataset is **marked as quarantined** so it cannot be mistaken for a
+  usable held-out split or for a validation-only artifact.
+- **H remains spent** and joins the retired splits.
+
+**What Stage B is permitted to inspect**, and nothing beyond it:
+
+> Stage B may read **only the information its pre-registered structural
+> assertions require** — locator vocabulary, locator kinds and values, and
+> the counts needed to evaluate those assertions.
+>
+> It must **not** inspect matcher scores, any metric, outcome
+> distributions, matching performance, or anything else that could guide a
+> favourable seed or configuration choice.
+
+That boundary is what keeps a Stage B failure from becoming a held-out
+*result*. Reading which locator values a split contains says nothing about
+how well the matcher performs on it, so a quarantined split carries no
+performance information that a later decision could be tuned against. If
+Stage B were ever extended to read a metric, this whole custody rule would
+have to be rewritten, because the split would then carry exactly the
+information the held-out protocol exists to protect.
+
+**Reuse is not automatic.** A quarantined dataset may be reused only under
+a **separately approved amendment** that:
+
+1. explicitly addresses the **prior structural exposure** — what Stage B
+   read, and why that does not compromise the split; and
+2. **decides whether reuse is permissible** at all, rather than assuming
+   it.
+
+**What is forbidden after a Stage B failure**, restated so that no reading
+of "halt" is softer than intended:
+
+- **No replacement seed** and **no redraw**, by any procedure.
+- **No silent modification** of the lexicon, the generator, or any
+  structural assertion.
+- **No reinterpretation** of a failed assertion as a warning or a
+  diagnostic.
+
+The permitted response is to stop, record, and seek an amendment.
+
+### Phase B1 pre-registration draft — approved wording, not yet pre-registered
+
+**Status, stated once and binding on every subsection below.** Nothing in
+this section is pre-registered yet.
+
+| | |
+|---|---|
+**What the Phase A commit does with this section** | commits it as the **approved draft wording** of the seed-selection method and its structural assertions. Approval of the wording is not registration of the method. |
+**What makes it pre-registered** | its commit as **B1**, unchanged except for any correction the Phase C step 1–3 work shows to be necessary, after the generator is final and committed. |
+**Until commit B1 exists** | **no draw may occur**, no candidate pair may be drawn or evaluated, and no statement anywhere may describe the method, the range, the exclusions, the candidate count or any assertion as pre-registered. |
+**If step 1–3 work requires a change** | amend this draft and register the amended text at B1. A change made *after* B1 is an amendment to a pre-registration and is governed by the failure policy, not by this note. |
+
+The wording is settled here, ahead of B1, deliberately: fixing the method
+while no seed value and no final generator exist is what keeps the method
+from being shaped around either. The dates below record when each piece of
+wording was agreed, **not** a registration date.
+
+#### Seed selection method
+
+**Drafted 2026-11-10; becomes pre-registered when committed as B1.** This
+subsection contains **no drawn seed value**, by design: it is the intended
+content of commit **B1**, and the values are recorded separately in **B2**.
+
+**Range and exclusions.**
+
+- The permitted range is the inclusive nine-digit interval
+  **100000000–999999999**.
+- It is chosen to be **structurally disjoint from the eight-digit
+  date-like seed family** `20261101`–`20261109`, so the retired dataset
+  seeds and the bootstrap parameter are excluded by the range itself
+  rather than only by a list that could be forgotten.
+- **Explicit exclusions are retained as well**: `20261103` and `20261104`
+  may never be drawn. They lie outside the range, so the exclusion is
+  belt-and-braces, and it is kept because a later range change must not
+  silently re-admit them.
+- **The generator imposes no restriction on this range.** `PCG64` accepts
+  any non-negative integer seed, and nothing in the generator constrains a
+  seed's magnitude or its number of digits; the nine-digit choice is
+  therefore free and costs nothing.
+
+**Minimum separation: `abs(D − H) >= 1000`.**
+
+The generator initializes the origin-evidence stream as
+`PCG64(SPLIT_SEEDS[split] + ORIGIN_STREAM_OFFSET)` with
+`ORIGIN_STREAM_OFFSET = 1`. If **H = D + 1**, the development split's
+origin-evidence stream and the held-out split's activity and text stream
+would be seeded identically. A thousand-unit minimum separation gives a
+margin against that known offset collision and against any future offset
+constant of similar size.
+
+**This is protection against a known stream-offset collision, not a
+guarantee of statistical independence.** Two PCG64 streams seeded a
+thousand apart are not provably independent, and nothing here claims they
+are. The claim is narrower and checkable: the specific collision the
+current offset can produce cannot occur.
+
+**Cryptographically secure selection.** Values are drawn with Python's
+`secrets.randbelow`, as `100000000 + secrets.randbelow(900000000)`. A
+seeded pseudo-random generator is **not** used to choose the seeds,
+because that would merely move the question to the choice of its own
+seed.
+
+Four properties are kept distinct, and only the second is reproducible:
+
+| Property | What holds |
+|---|---|
+**Seed selection** | unpredictable and pre-committed — **not** reproducible, and not described as such |
+**Dataset generation** | fully reproducible from the selected seed |
+**Dataset verification** | by recorded dataset hash |
+**Selection integrity** | verifiable through the Git history of B1 before B2, and through the recorded execution output |
+
+**Ten ordered candidate pairs.** Exactly ten are drawn, no more. For each
+pair the first value is **D** and the second is **H**; both must lie in
+the range, neither may be an excluded value, and the pair must satisfy
+`abs(D − H) >= 1000`.
+
+The **first pair passing Stage A candidate-pair eligibility is
+selected** — see "Staged structural validation" below, and note that this
+is deliberately *not* "every structural assertion". Every rejected pair is
+recorded with its exact rejection reason. The procedure forbids:
+
+- discarding a candidate pair silently;
+- changing a validation criterion during selection;
+- consulting any evaluation performance figure when deciding structural
+  eligibility;
+- drawing an eleventh pair.
+
+**If all ten pairs fail, the procedure stops.** No further draw may occur
+until a separately documented amendment is agreed. Exhaustion is an
+outcome to be reported, not a reason to continue drawing.
+
+#### Structural assertions, to be frozen at B1
+
+Every assertion a candidate pair is judged against is listed here. The
+list is **frozen by the B1 commit**, before any draw; until then it is the
+approved draft of that list. **None may be weakened, removed or reinterpreted to make a pair
+pass.** They are grouped by what each actually depends on, because that
+determines when it can be evaluated at all.
+
+**Group 1 — properties of the drawn numbers.** Evaluable at draw time,
+requiring no data:
+
+| Assertion | How it is evaluated |
+|---|---|
+Range | `100000000 <= value <= 999999999` for both D and H |
+Exclusions | neither value equals `20261103` or `20261104` |
+Separation | `abs(D - H) >= 1000` |
+Distinctness | implied by the separation rule, and asserted separately |
+
+**Group 2 — deterministic given the fixed dataset parameters.** These
+hold for *every* seed in the range, so they cannot discriminate between
+candidate pairs; they are asserted as guards against a generator
+regression, not as selection criteria:
+
+| Assertion | How it is evaluated |
+|---|---|
+Minimum sizes | `counts.projects >= 30`, `activities >= 600`, `positives >= 700`, `negatives >= 350`, `events >= 1050` |
+One report per event | `origin_counts.reports == counts.events` |
+Identified-project threshold | `origin_counts.projects_with_identifier == int(0.80 × 30) == 24`, by exact equality |
+At least one unidentified project | `origin_counts.projects_without_identifier > 0`, which is 6 at these parameters |
+Identifier uniqueness | the project identifiers present form a set of equal length to the list |
+Partition prefix | every project identifier starts with the split's partition letter followed by a hyphen |
+
+**Group 3 — seed-dependent, and requires generating a split.** This is
+the only listed assertion that can actually reject a pair on the data:
+
+| Assertion | How it is evaluated |
+|---|---|
+`blind_spot_reports > 0` | `origin_counts.blind_spot_reports != 0` — cross-project reports naming the destination project, where that project has an identifier. Expected to be roughly 21 at these parameters, so failure is improbable but possible |
+
+**Group 4 — evaluable only after the held-out split exists.** These are
+agreed requirements of the amendment, deferred to **Stage B** at step 7
+because they cannot be evaluated at the time of the draw:
+
+| Assertion | Why it cannot be evaluated at draw time |
+|---|---|
+Each split contains out-of-lexicon locator schemes | the held-out half of it cannot be checked until that split exists, which is step 7 |
+No locator value shared between the splits under the same locator kind | it is a property of the **pair of generated splits**, so evaluating it requires the held-out split to exist |
+
+Under the revised ordering the lexicon and the generator are already final
+before Phase B, so Group 4 is no longer blocked by missing work. What
+blocks it is held-out isolation alone: the held-out split must not exist
+yet.
+
+#### Staged structural validation
+
+**Drafted 2026-11-10; registered at B1.** Validation happens in two
+stages, because the
+assertions do not all become evaluable at the same moment and held-out
+isolation must survive the difference.
+
+**Why the stages are necessary.** Group 4's cross-split assertion compares
+the development and held-out splits, so evaluating it requires the
+held-out split to exist. Held-out generation may not happen before the
+step 6 freeze. Those two facts cannot both be honoured at draw time, so
+Group 4 is deferred rather than relaxed — and deferring it means a
+candidate pair is **not** fully structurally validated when it is
+selected. That is stated plainly rather than papered over, which is what
+the two-stage split exists to make honest.
+
+**Stage A — candidate-pair eligibility.** Applied to the ten pre-declared
+pairs in order, before selection:
+
+| Group | Assertions | Needs data? |
+|---|---|---|
+1 | range, exclusions, minimum separation, distinctness | no |
+2 | every deterministic generator assertion, as a regression guard | yes, development only |
+3 | `blind_spot_reports > 0` | yes, development only |
+
+Assertion-level results are recorded for **every** candidate pair, not
+only the rejected ones. The **first pair passing all of Stage A is
+selected.**
+
+**Validation-only development generation** is permitted for Groups 2 and
+3, under four conditions:
+
+1. It is **explicitly documented as validation-only** at the point of
+   record.
+2. It **does not constitute an evaluation**: no matcher is run, no metric
+   is computed, no configuration is compared, and no parameter is tuned
+   from it. Its sole use is to answer the Stage A assertions.
+3. Its **artifact hashes are recorded**, so that step 4's regeneration can
+   be checked against them.
+4. Its artifacts are **labelled so they cannot be mistaken for the final
+   evaluation datasets**, and they are not the datasets the evaluation
+   consumes; step 4 regenerates from the committed seed.
+
+**No validation-only held-out generation is permitted**, at any stage, for
+any purpose.
+
+**Stage B — post-freeze structural acceptance.** Applied at step 7, after
+the development configuration has been frozen at step 6 and the held-out
+split has been generated under its existing authorization:
+
+| Assertions |
+|---|
+each split contains out-of-lexicon locator schemes |
+no locator value is shared between the splits under the same locator kind |
+every remaining cross-split structural assertion |
+
+These are **mandatory acceptance gates, not optional checks.** The
+held-out run does not proceed until they pass.
+
+#### Failure policy for each stage
+
+**Stage A.** A failing candidate pair has its exact reason recorded, and
+the procedure advances to the next of the ten pre-declared pairs, in
+order. If **all ten fail, the procedure stops**; there is no eleventh
+pair, and no further draw may occur until a separately documented
+amendment is agreed.
+
+**Stage B.** A failure after a pair has been selected and a configuration
+frozen is a **halt**, not a retry:
+
+- **Stop the evaluation.**
+- **Do not draw replacement seeds.**
+- **Do not modify the lexicon or the generator** to make the assertion
+  pass.
+- **Do not change any structural assertion.**
+- Require a **separately documented and explicitly approved protocol
+  amendment** before anything further.
+
+**A Stage B failure is not permission for post-hoc seed selection.** It
+arrives after the freeze, when the favourable seed *is* identifiable, so
+treating it as grounds to redraw would invert the whole point of
+pre-registration. That is precisely why it is a halt.
+
+#### Selection terminology
+
+A selected pair has passed **Stage A candidate-pair eligibility**. It has
+**not** passed every structural assertion, because Group 4 cannot be
+evaluated before the held-out split exists. The two must be named
+separately wherever selection is described:
+
+| Term | Meaning | When |
+|---|---|---|
+**Stage A candidate-pair eligibility** | Groups 1 to 3 pass | before selection, in Phase B |
+**Stage B structural acceptance** | Group 4 and the remaining cross-split assertions pass | at step 7, after the freeze |
+
+No statement in this document may claim that the selected pair passed
+every structural assertion before selection. The distinction is not
+pedantry: collapsing the two would require either generating held-out data
+during Phase B, which would destroy held-out isolation, or quietly
+dropping Group 4, which would remove the only check that the two splits do
+not share locator vocabulary.
+
+#### Rationale for the method
+
+Recorded so the procedure can be reviewed on its own terms:
+
+Seed selection happens **before** dataset generation and before any
+evaluation. The procedure is committed in advance, draws with
+cryptographically secure randomness, and admits no selection based on
+observed evaluation performance. Structural rejection criteria are
+pre-declared above and fully auditable, and every rejected pair is
+recorded with its reason.
+
+**What this guarantees**, stated no more strongly than it holds: the
+method, range, exclusions, separation rule, candidate count and rejection
+criteria are fixed in commit B1 before any value exists in B2; the drawn
+values are recorded with their execution output; and the Git history makes
+that ordering checkable by a third party. Selection on the basis of
+evaluation results is therefore visible as a departure from the recorded
+procedure rather than being indistinguishable from following it.
+
+**What it does not guarantee:** it does not establish that the drawn
+seeds are statistically typical, that they are independent of one another
+beyond the offset-collision margin, or that no favourable seed could ever
+be identified by someone willing to depart from the procedure. The
+protection is procedural and auditable, not mathematical.
+
+#### Execution and recording requirements for commit B2
+
+The draw occurs **only after commit B1 exists**, in a **single
+invocation**, and the record includes:
+
+- the method identifier and version, naming this subsection;
+- the range and the exclusions applied;
+- the timestamp of execution;
+- **all ten ordered candidate pairs**, in draw order;
+- each pair's structural validation result, assertion by assertion;
+- the exact rejection reason for every rejected pair;
+- the selected **D** and **H**;
+- the **verbatim execution output**, included unedited.
+
+No dataset is generated by commit B1, and no seed value appears in it.
 
 **Evidence that must be committed before step 7**, the held-out
 generation: the amended contract including both seeds; the versioned
@@ -2325,7 +2707,7 @@ A failing held-out run under **H** is reported as a failure with its error
 cases. It is not rerun against that data, its results never select a
 configuration or revise a criterion, and **H joins the retired splits.**
 
-#### What the 2026-11-09 amendment does not change
+### What the 2026-11-09 amendment does not change
 
 Recorded explicitly, because the amendment follows a failure and the
 temptation at such a moment is to reopen everything:
@@ -2360,7 +2742,7 @@ temptation at such a moment is to reopen everything:
   it is not held-out validated. Any configuration this round selects is a
   new matcher version; matcher-2 is neither promoted nor edited.
 
-#### Not specified here
+### Not specified here
 
 The generator's phrasing for project names and codes; the report layer's
 field names; and how the envelope is presented in the report output. None

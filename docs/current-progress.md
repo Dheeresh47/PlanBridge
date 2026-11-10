@@ -1,8 +1,14 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit `2e752c2` on branch `main`, plus the held-out evaluation commit made in the same session.
-Everything below was confirmed by inspecting files, running tests and
-querying the databases. Test numbers are actual run output, not estimates.
+Verified against the repository at commit **`e1be0b4`** on branch `main`,
+on 2026-11-10, by inspecting every file, running every test suite and
+querying both databases. **Test numbers below are actual run output from
+that verification**, not estimates and not carried over from an earlier
+session.
+
+**There is uncommitted work in the tree. Read "Uncommitted work" in
+section 5 before doing anything else** — a documentation change is drafted
+and awaiting approval, and a new session must not overwrite or discard it.
 
 `docs/project-contract.md` remains the authoritative specification. This
 document describes state; it never overrides the contract.
@@ -67,7 +73,68 @@ evaluation     synthetic datasets and cached evidence (not application code)
 ## 2. Completed implementation
 
 Contract workflow steps 1, 2 and 3 are complete and database-tested. Step 4
-(matching) has its pure layers complete; its evaluation is in progress.
+(matching) has its pure layers complete and has been evaluated twice; the
+second evaluation's held-out run failed, and the response is specified but
+not implemented.
+
+### 2.0 Verified file map
+
+Every file below was confirmed present with the line count shown, on
+2026-11-10 at commit `e1be0b4`. **`backend/app/` is application code;
+`backend/evaluation/` is not** — nothing in the application imports it.
+
+| `backend/app/` | Lines | Responsibility | State |
+|---|---:|---|---|
+`models.py` | 453 | all 8 ORM models, the immutability guard | complete |
+`database.py` | 45 | lazy engine and `get_session()` | complete, `get_session` unused |
+`config.py` | 33 | `.env` resolution from the package location | complete |
+`main.py` | 11 | FastAPI app, `GET /health` only | minimal |
+`tabular_source.py` | 67 | CSV/XLSX reading | complete |
+`value_parsing.py` | 124 | dates, percentages, statuses | complete |
+`planned_activity_reader.py` | 146 | schedule file reading | complete |
+`import_validation.py` | 206 | activity row validation | complete |
+`planned_activity_import.py` | 120 | activity persistence, conflict handling | complete |
+`progress_report_reader.py` | 248 | `ColumnMapping`, three-state optional fields | complete |
+`progress_report_validation.py` | 203 | report validation, duplicate detection | complete |
+`progress_report_import.py` | 217 | report persistence and provenance | complete |
+`progress_report_segmentation.py` | 102 | deterministic line/marker splitting | complete |
+`progress_event_extraction.py` | 306 | event creation, observation attachment, row lock | complete |
+`matching.py` | 426 | normalization, RapidFuzz + TF-IDF, `assemble_result` | complete, pure |
+`matching_config.py` | 222 | `MatcherConfig`, append-only registry, fingerprints | complete |
+`matching_routing.py` | 150 | the 7-outcome precedence and reasons | complete, pure |
+`matching_explanations.py` | 213 | evidence prose | complete, pure |
+`origin.py` | 222 | the 5-step computed origin state | complete, pure |
+`origin_admission.py` | 102 | the gate's admission decision | complete, pure |
+`origin_service.py` | 666 | state from rows, admission, review, correction, approval guard | complete, **nothing calls it** |
+
+| `backend/evaluation/` | Lines | Responsibility |
+|---|---:|---|
+`synthetic_dataset.py` | 805 | ungated + gated split registry, generator, validation |
+`gated_dataset.py` | 418 | report layer, origin evidence, project identifiers |
+`evidence.py` | 423 | cached component scores, one assembly path |
+`metrics.py` | 479 | denominators, Wilson interval, claim guard |
+`gated_metrics.py` | 246 | gate metrics and the envelope |
+`development_search.py` | 753 | the ungated 420-cell search |
+`gated_search.py` | 602 | the gated search across both envelope ends |
+`held_out.py` | 610 | one configuration, one split, one run |
+
+**Writers per table**, verified by searching application code only:
+
+| Table | Written by |
+|---|---|
+`projects` | **nothing** — no project-creation code exists |
+`planned_activities` | `planned_activity_import.py` |
+`progress_reports` | `progress_report_import.py` |
+`progress_events` | `progress_event_extraction.py` |
+`origin_assertions` | `origin_service.py` |
+`audit_records` | `origin_service.py` only |
+`match_results` | **nothing** |
+`review_decisions` | **nothing** |
+
+**Not implemented anywhere**, confirmed by search: the locator rule (no
+file in `app/` or `evaluation/` contains "locator"), matching
+persistence, any approval workflow, and any HTTP endpoint beyond
+`/health`. `revalidate_origin_for_approval` is referenced only by tests.
 
 ### 2.1 Planned-activity import — complete
 
@@ -659,11 +726,84 @@ removed** and exactly **180 added**, all of them at accept floor 0.75,
 configuration against fixed thresholds and nothing else, and P4 orders
 only the set the gates have already produced.
 
-**Three phases, so no step both decides a parameter and uses it.** Phase
-A approves and commits this documentation, choosing no seed. Phase B
-selects and records **D** and **H** before either dataset exists. Phase C
-runs the eight implementation and evaluation steps. The amendment
-deliberately chooses neither seed.
+**Phase ordering, revised 2026-11-10.** Phase A approves and commits the
+documentation, choosing no seed. Phase A puts the corrected **matcher
+evaluation** criteria and configuration selection rule (gates G1 to G5 and
+the P1 to P4 preference order — nothing to do with seeds), the custody
+rules, the seed-authority clarification and this phase order **into
+force**; it carries the seed-selection method only
+as **approved draft wording**, which the later B1 commit turns into the
+pre-registration. **Phase C steps 1 to 3** then complete
+the prerequisites — confirmations, the lexicon freeze, and the generator
+and evaluation work — generating no dataset. **Phase B** follows, recording
+the seed-selection *method* (commit B1) and then the drawn *values*
+(commit B2). **Phase C steps 4 to 8** resume the evaluation.
+
+The reason Phase B sits after step 3 is mechanical: the generator draws
+from one sequential random stream, so adding the locator work inserts
+draws and **changes the dataset any given seed produces**. Validating a
+candidate pair before step 3 would validate a different dataset from the
+one step 4 generates. It follows that any later change to the generator
+invalidates the Stage A record and requires **re-validation of the same
+pre-declared pairs**, never a re-draw.
+
+**The seed-selection method is drafted, not yet pre-registered.** Its
+wording sits in the contract, section 5, under "Phase B1 pre-registration
+draft" → "Seed selection method", and it becomes the pre-registration only
+when committed as **B1**, after Phase C steps 1 to 3. The content: the nine-digit range `100000000–999999999`,
+structurally disjoint from the date-like seed family; the retained
+exclusions of `20261103` and `20261104`; a minimum separation of
+`abs(D − H) >= 1000`, which guards against a real collision — with
+`ORIGIN_STREAM_OFFSET = 1`, a held-out seed of `D + 1` would seed its
+activity stream identically to the development split's origin-evidence
+stream; selection by `secrets.randbelow`, not a seeded generator; exactly
+ten ordered candidate pairs with the first structurally valid pair taken
+and every rejection recorded; and a stop, not an eleventh draw, if all ten
+fail.
+
+**No seed has been drawn.** Commit B1 contains the method and no value.
+
+**Validation is staged, because the assertions do not all become
+evaluable at once.** **Stage A** judges candidate pairs before selection
+on the range, exclusions, separation and distinctness; the deterministic
+generator assertions as regression guards; and `blind_spot_reports > 0`,
+using a **validation-only development generation** that is documented as
+such, computes no metric, records its artifact hashes and is labelled so
+it cannot be mistaken for the evaluation dataset. **No validation-only
+held-out generation is permitted, at any stage.** **Stage B** applies the
+cross-split assertions — out-of-lexicon locator coverage, and no shared
+locator value under the same kind — at step 7, after the step 6 freeze,
+as **mandatory acceptance gates**.
+
+**A selected pair has passed Stage A, not every structural assertion.**
+Group 4 cannot be evaluated before the held-out split exists, and the
+contract forbids claiming otherwise. Collapsing the two stages would mean
+either generating held-out data during Phase B, destroying its isolation,
+or dropping the only check that the splits do not share locator
+vocabulary.
+
+**Failure policy.** A Stage A failure records its reason and advances to
+the next pre-declared pair; all ten failing stops the procedure. A **Stage
+B failure is a halt** — stop the evaluation, draw no replacement seeds,
+modify neither lexicon nor generator nor any assertion, and require a
+separately approved amendment. It arrives after the freeze, when a
+favourable seed *is* identifiable, so treating it as grounds to redraw
+would invert the pre-registration.
+
+**Custody of H and its data.** **H is spent the moment held-out generation
+begins.** A Stage B failure **quarantines** the generated split, keeping
+its hash and the failure evidence and marking it so it cannot pass as a
+usable split or a validation-only artifact; H joins the retired splits.
+Stage B reads **only** what its assertions require — locator vocabulary,
+kinds, values and their counts — and **never** a score, a metric, an
+outcome distribution or any performance figure, which is what keeps a
+failure from being a held-out result. Reuse is **not automatic**: it needs
+a separately approved amendment addressing the prior structural exposure
+and deciding whether reuse is permissible at all.
+
+**Seed authority.** The user **authorizes** B2's execution; the
+pre-registered `secrets.randbelow` procedure **selects** the values.
+Nobody hand-picks D or H — doing so would void the pre-registration.
 
 **The routing question is resolved: a locator conflict routes to
 `low_confidence`.** The problem was real — withholding
@@ -756,8 +896,16 @@ backend/.venv/Scripts/python.exe -m pytest -q -m slow
 # PostgreSQL integration tests; --require-db turns a skip into a failure
 backend/.venv/Scripts/python.exe -m pytest --require-db -m integration -q
 
-# the full development search report, ~56 s (run from backend/)
+# the ungated development search report, ~56 s (run from backend/)
 cd backend && .venv/Scripts/python.exe -m evaluation.development_search
+
+# the GATED development search report, ~136 s (run from backend/)
+cd backend && .venv/Scripts/python.exe -m evaluation.gated_search
+
+# the held-out evaluation. DO NOT RUN: seed 20261104 is spent and its
+# single authorized run already happened and failed. Listed only so the
+# entry point is known.
+# cd backend && .venv/Scripts/python.exe -m evaluation.held_out
 
 # everything
 backend/.venv/Scripts/python.exe -m pytest -q
@@ -769,7 +917,16 @@ cd backend && .venv/Scripts/python.exe -m alembic -c ../alembic.ini current
 cd backend && .venv/Scripts/python.exe -m uvicorn app.main:app --reload
 ```
 
-Frontend commands do not exist yet.
+Frontend commands do not exist yet: `frontend/` is an empty directory
+with no tracked files.
+
+**Note on the `slow` marker.** `pytest.ini` still describes it as
+"exhaustive equivalence over the 420-cell configuration grid". That is now
+incomplete — the selection also contains the ungated full-grid search and
+the gated full-grid search, each run twice for determinism, which is why
+it takes about ten minutes. The marker's *description* is stale; its
+behaviour is correct. Left unchanged because this handoff is
+documentation-only.
 
 To point Alembic at the test database, set `DATABASE_URL` in the
 environment; it takes precedence over the `.env` file. Never migrate,
@@ -812,14 +969,34 @@ truncate or reset the development database as part of a test.
 `test_configuration.py` | 3 |
 `test_health.py` | 1 |
 
-### Actual results, run at commit `b4644e0`
+### Actual results, run at commit `e1be0b4` on 2026-11-10
 
 ```
-pytest -q -m "not slow"                      432 passed, 3 deselected in 61.01s
-pytest -q -m slow                            3 passed, 432 deselected in 209.07s
-pytest --require-db -m integration -q        39 passed, 396 deselected in 8.15s
-pytest -q                                    435 passed in 250.91s
+pytest -q -m "not slow"                  712 passed, 5 deselected in 123.96s
+pytest --require-db -m integration -q    128 passed, 589 deselected in 21.71s
+pytest -q -m slow                        5 passed, 712 deselected in 419.03s
 ```
+
+717 collected: 712 in the default selection plus the 5 `slow` tests. Zero
+failures, zero skips, zero errors.
+
+All three runs were executed on 2026-11-10 at `e1be0b4`. The `slow`
+selection reproduced its earlier result exactly on pass and deselect
+counts — 5 passed, 712 deselected — while its wall clock moved from
+610.55 s to 419.03 s between runs on the same code. **Treat the timings
+as this machine on this day, not as benchmarks**; the counts are the
+result, and they are stable.
+
+The integration tests run inside the default selection too, when the test
+database is reachable; `--require-db` turns a missing or outdated database
+into a failure instead of a skip. The `slow` selection runs the 420-cell
+equivalence matrix, the ungated full-grid search twice, and the gated
+full-grid search twice, which is why it dominates the wall clock.
+
+An earlier version of this document carried results from commit `b4644e0`
+(435 tests) against a test count of 717. That block was stale and has been
+replaced; the figures above were produced by the verification run on
+2026-11-10.
 
 Zero failures, zero skips, zero errors. The default suite passes from both
 the repository root and `backend/`.
@@ -943,16 +1120,83 @@ benchmark.
     blind-spot reports were verified, and every false strong match in
     both runs is a negative. The limit is structural: the gate cannot
     detect a foreign report carrying the selected project's own code.
+21. ~~Open question: what a Stage B failure means for seed H.~~
+    **Resolved 2026-11-10** in the contract, "Custody of the held-out seed
+    and its data": **H is spent the moment held-out generation begins**,
+    not when a run completes. On a Stage B failure the generated split is
+    **quarantined** — hash and failure evidence preserved, marked so it
+    cannot pass as usable or as a validation-only artifact — and H joins
+    the retired splits. Stage B may read **only** what its pre-registered
+    assertions require (locator vocabulary, kinds, values and the counts
+    behind them) and **never** scores, metrics, outcome distributions or
+    matching performance; that boundary is what keeps a Stage B failure
+    from being a held-out *result*. Reuse of a quarantined dataset is
+    **not automatic** and requires a separately approved amendment that
+    addresses the prior structural exposure and decides whether reuse is
+    permissible. No replacement seed, no redraw, and no silent change to
+    the lexicon, generator or assertions.
+22. **The locator rule needs two code changes before it is
+    implementable**, both specified in the contract and neither written:
+    `locator_conflict` cannot currently be recorded, because reasons are
+    built from `REASON_ORDER` and a reason in neither the outcome
+    precedence nor `INFORMATIONAL_REASONS` is silently dropped; and the
+    locator verdict cannot reach `route`, which takes only a scoring
+    result and a configuration. Verified: `'locator_conflict' in
+    REASON_ORDER` is `False`.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** the held-out evaluation commit,
-  preceded by `2e752c2`.
-- **Working tree:** clean, including untracked files.
-- **`origin/main` is at `29723ea`; `main` is 31 commits ahead and
+- **Branch:** `main`. **Latest commit:** `e1be0b4`
+  — *docs: amend the evaluation contract after the failed held-out run*.
+- **Working tree: NOT clean.** See "Uncommitted work" immediately below.
+- **`origin/main` is at `29723ea`; `main` is 19 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
+  Nothing has ever been pushed from this run of work, by choice.
+
+### Uncommitted work — read this before coding
+
+Two tracked documentation files are modified and **awaiting the user's
+approval to commit**. They are not scratch work; they are a drafted
+contract amendment that has been through several review rounds.
+
+```
+ M docs/current-progress.md     (this file)
+ M docs/project-contract.md     (+392 / -10 at the time of verification)
+?? docs/matcher-design-resolution.md
+?? docs/matcher-design-review.md
+?? docs/origin-blind-spot-investigation.md
+```
+
+- The **modified** files hold two different kinds of content, and the
+  distinction is the whole point of the commit boundary:
+  - **In force on commit (Phase A):** the corrected **matcher
+    evaluation** criteria and configuration selection rule — gates G1 to
+    G5 and the P1 to P4 preference order, which concern matcher
+    configurations and **not** seeds — the **custody rules** for `H` and
+    its data, the **seed-authority clarification**, and the **revised
+    phase order** that puts Phase B between Phase C steps 3 and 4.
+  - **Approved draft only, NOT pre-registered by this commit:**
+    everything under the contract heading "Phase B1 pre-registration
+    draft". That text becomes the pre-registration when it is committed
+    as **B1**, after Phase C steps 1 to 3 — not before.
+- The drafted B1 material is: the nine-digit seed range, exclusions, the
+  `abs(D − H) >= 1000` separation rule, `secrets.randbelow` selection, ten
+  ordered candidate pairs, the structural assertions in four groups (to be
+  frozen by B1), staged Stage A / Stage B validation, the failure policy,
+  the selection terminology, the rationale, and B2's recording
+  requirements.
+  **No seed value appears anywhere in it** — that is deliberate, and B1 is
+  defined as containing none. **No draw may occur until B1 exists.**
+- The **three untracked documents** are the design investigations behind
+  the amendment. Everything load-bearing from them is already in the
+  contract and in this file; they are kept as working notes and are
+  intentionally not tracked.
+
+**A new session must not commit, revert or rewrite these without being
+asked.** The user reviews a complete diff before each documentation
+commit, which is the established practice in this project.
 
 Unpushed commits, newest first:
 
@@ -1023,9 +1267,55 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-**The gate's design is complete and its evaluation criteria are
-pre-registered. The next step is implementation, in the order the contract's
-protocol fixes.** Nothing below may be reordered to get a result sooner:
+> **THE NEXT ACTION IS NOT CODE.** It is the user's approval of the
+> **uncommitted Phase A documentation** described in section 5. Until
+> that is approved and committed, nothing in Phase C may begin.
+>
+> **What that commit is and is not.** It commits the contract
+> corrections, the custody rules, the seed-authority clarification and the
+> revised phase order **as binding**, and the seed-selection method and
+> its structural assertions **as approved draft wording only**. It is
+> **not** the B1 pre-registration: B1 is a separate, later commit, made
+> after Phase C steps 1 to 3, and it is B1 that registers the method.
+>
+> **Step 0 — now.** Present the complete diff of
+> `docs/project-contract.md` and `docs/current-progress.md`
+> (`git diff -- docs/project-contract.md docs/current-progress.md`), wait
+> for explicit approval, then commit **only those two files** with a
+> documentation-only message. Do **not** draw a seed, generate a dataset,
+> touch `backend/`, or authorize Phase B execution as part of that commit.
+>
+> **Step 1 — after that commit: Phase C steps 1 to 3.** Confirm the
+> contract's thresholds (step 1, which deliberately does **not** reference
+> the seeds, because Phase B has not run yet); freeze and version the
+> locator lexicon and its alias table (step 2); then implement the locator
+> rule and the evaluation changes (step 3). **No dataset is generated in
+> any of these.**
+>
+> **Step 2 — then Phase B**, as two separately authorized commits: **B1
+> commits the finalized method and all structural assertions, and that
+> commit *is* the pre-registration**; B2 then executes the draw. **The user authorizes B2's execution; the user does
+> not pick the values.** The pre-registered `secrets.randbelow` procedure
+> selects **D** and **H** by drawing ten ordered candidate pairs and
+> taking the first that passes Stage A. A session must not substitute a
+> hand-picked seed, and must not execute B2 without explicit
+> authorization.
+>
+> **Step 3 — then Phase C steps 4 to 8.**
+>
+> The Stage B custody question that previously blocked part of step 3 is
+> **resolved**; see "Known issues" item 21.
+
+**Why the ordering is what it is.** The gate's design is complete, and
+the **matcher evaluation criteria** it will be judged by — gates G1 to G5
+and the P1 to P4 selection preferences, revised by the 2026-11-09
+amendment and **committed in `e1be0b4`** — are pre-registered. That is the
+only thing "pre-registered" refers to in this sentence. It does **not**
+refer to the **seed-selection method or its structural assertions**, which
+are approved draft wording and become pre-registered only at commit
+**B1**, after Phase C steps 1 to 3. What remains is implementation in the
+order the contract's protocol fixes. Nothing below may be reordered to get a
+result sooner:
 
 1. ~~The migration and the computed state~~ — **done**; see section 2.9.
 2. ~~Admission, review and correction~~ — **done**; see section 2.10.
@@ -1042,9 +1332,19 @@ protocol fixes.** Nothing below may be reordered to get a result sooner:
 6. ~~Generate the held-out split under seed `20261104` and run it once~~
    — **done, and it failed**: FSMR 0.0605 at the pessimistic end against
    the 0.05 limit. See section 2.12. Seed `20261104` is now spent.
-7. **The revised round.** The contract amendment of 2026-11-09 is drafted;
-   see section 2.13 for what it changes and for the eight-step protocol it
-   fixes. Nothing is implemented, no seed is chosen and no dataset exists.
+7. **The 2026-11-09 amendment** — **committed** as `e1be0b4`. New
+   criteria, the interval safeguard, the locator rule, the re-centred
+   600-cell grid, the retired splits and the revised protocol are all in
+   the contract. See section 2.13.
+8. **The 2026-11-10 Phase A amendment** — **drafted and UNCOMMITTED**,
+   awaiting approval. It carries the custody rules, the seed-authority
+   clarification and the revised phase order as binding, and the
+   seed-selection method as **approved draft wording that is not yet
+   pre-registered**. The pre-registration is the later **B1** commit. See
+   section 5, "Uncommitted work".
+9. **Phase C steps 1 to 3, then Phase B, then Phase C steps 4 to 8** —
+   not started. No seed chosen, no dataset generated, no locator code
+   written.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -1531,27 +1831,49 @@ load-bearing rules, in brief:
 5. **Never change the frozen stack or the project scope without asking.**
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
-6. **The evaluation is finished, and it ended in a failed held-out run.**
-   Sections 2.9 to 2.12 record the gate's implementation, the development
-   search that selected `planbridge-matcher-2`, and the single held-out
-   run that **failed** on the false-strong-match rate at the pessimistic
-   end (0.0605 against 0.05). **Do not rerun seed `20261104`** — it is
-   spent, and a rerun is not a held-out result. Do not relax a criterion,
-   do not retune the frozen configuration on held-out numbers, and do not
-   describe matcher-2 as held-out validated. The next decision is the
-   user's: accept and document the limitation, or change the design and
-   pre-register criteria for a new split under a new seed. The approval
-   workflow, matching persistence and the HTTP surface are still missing,
-   so the gate is not wired into anything that runs.
-7. **Working practices this project expects:**
+6. **Start from "The exact next step" in section 6.** The immediate
+   action is **not code**: it is presenting the uncommitted Phase A
+   documentation diff for approval. That commit does **not** pre-register
+   the seed-selection method; commit **B1**, after Phase C steps 1 to 3,
+   does. Section 5's "Uncommitted work"
+   explains what is in the tree and why it must not be discarded.
+7. **The first gated round ran and its held-out evaluation FAILED.**
+   Sections 2.9 to 2.13 record the gate's implementation, the development
+   search that selected and froze `planbridge-matcher-2`, the single
+   held-out run that failed on the false-strong-match rate at the
+   pessimistic end (0.0605 against a 0.05 limit), and the amendment that
+   followed. Therefore:
+   - **Do not rerun seed `20261104`.** It is spent; a rerun is not a
+     held-out result and must never be reported as one.
+   - **Do not use seed `20261103` to select a configuration.** It is
+     retired as inspected.
+   - **Do not relax any criterion**, and do not retune anything on
+     held-out numbers.
+   - **Do not describe `planbridge-matcher-2` as held-out validated.** It
+     is frozen, it is **not** the production default, and its one
+     held-out run failed.
+   - The approval workflow, matching persistence and the HTTP surface are
+     still missing, so the gate is **not wired into anything that runs**.
+8. **Seed authority: the user authorizes, the procedure selects.** The
+   user gives explicit authorization for commit **B2** to execute; the
+   **values** of **D** and **H** are then produced by the pre-registered
+   `secrets.randbelow` procedure, not chosen by anyone. Neither a session
+   nor the user hand-picks them — that is the point of pre-registering a
+   CSPRNG draw, and hand-picking would void the pre-registration. **B1
+   must contain no seed value**, and B2 must not run before B1 is
+   committed. Until B1 is committed, the method is an approved draft and
+   **no draw is permitted** — do not describe it as pre-registered.
+9. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
    - Propose a design and wait for approval before coding a milestone.
    - Report actual test output; never claim a result you did not run.
    - Distinguish verified facts from assumptions, and say plainly when
      something is unverified.
-   - Do not commit without explicit approval. Do not push without it either
-     — ten commits are currently unpushed by choice.
+   - Do not commit without explicit approval, and present a complete
+     diff for review first — the user reviews documentation diffs in full
+     before approving a commit. Do not push without explicit approval
+     either; **19 commits are currently unpushed by choice**.
    - Never print the contents of `.env` or `.env.test`.
    - Never migrate, truncate, reset or write to the development database in
      a test.
