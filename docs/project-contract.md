@@ -1238,9 +1238,11 @@ follows, and there is no parameter to search.
 
 Three consequences:
 
-- The development search is unchanged in purpose and in grid. It still
-  searches the same 420 matching configurations; it simply evaluates them
-  over the events the gate admits.
+- The development search is unchanged in purpose. It searched the same 420
+  matching configurations for the first gated round, evaluating them over
+  the events the gate admits. **The grid is re-centred for the round the
+  2026-11-09 amendment governs; see "The re-centred grid" below.** The
+  gate still contributes no configuration of its own.
 - The gate's own correctness is a matter of exhaustive unit tests over its
   five-step rule, not of a measured rate on a dataset. A misclassification
   is a bug, not a tuning outcome.
@@ -1378,6 +1380,12 @@ The criteria below are the things the implementation actually controls.
 
 #### Revised pre-registered criteria
 
+**Superseded for any future round by "Second revision of the criteria and
+selection rule" below, which was adopted on 2026-11-09 after the held-out
+run under seed `20261104` failed.** The criteria in this subsection are
+the ones the first gated round applied, and they are kept as the record of
+that round.
+
 A configuration qualifies only if all of:
 
 1. **Gate classification exactness is exactly 1.0.** Any report whose
@@ -1400,6 +1408,656 @@ floor, lower margin, lower candidate floor.
 If no configuration qualifies, the outcome is reported exactly as the
 previous round was: no configuration selected, no constraint relaxed, and
 no held-out set generated.
+
+#### Second revision of the criteria and selection rule
+
+**Adopted 2026-11-09, before the round it governs. Not yet implemented.**
+
+This revision follows a failed held-out run. Two of its three substantive
+changes are **stricter** than what they replace, and the third corrects a
+bias; none relaxes a limit. Every threshold carried over from the previous
+subsection — 0.05, 0.90, 0.40, 100 claims, exactness 1.0 — is unchanged.
+
+**Why it was needed.** Criterion 2 above tested a *point estimate*. A rate
+of 0.0401 over 274 claims was never strong evidence of being below 0.05,
+and the criterion as written could not say so: the configuration it
+admitted then failed the held-out run at 0.0605. The point estimate's own
+95 per cent interval had reached 0.0704 on development data, so the
+evidence was available and the criterion simply did not read it.
+
+**Eligibility gates.** These are a filter. All five must hold, and each
+must hold **at both ends of the human-confirmation envelope**:
+
+| Gate | Requirement |
+|---|---|
+**G1** | Gate classification exactness is **exactly 1.0** |
+**G2** | Strong claims **at or above 100** — a hard minimum |
+**G3** | False-strong-match rate: the **95 per cent upper confidence bound at or below 0.05** |
+**G4** | Stored-candidate recall **at or above 0.90**, over verified-origin positives |
+**G5** | Escalation **at or below 0.40**, over verified-origin positives |
+
+G3 replaces the point-estimate test. The point estimate is still
+reported, next to the bound and the claim denominator.
+
+**Optimization preferences.** These order the eligible set and nothing
+else. Applied in sequence:
+
+| Preference | Direction |
+|---|---|
+**P1** | Top-1 accuracy — **higher** |
+**P2** | Escalation over positives — **lower** |
+**P3** | Fuzzy weight — **lower** |
+**P4** | Accept floor — **higher** |
+**P5** | Margin — **lower** |
+**P6** | Candidate floor — **lower** |
+
+**P4's direction is reversed** from the superseded rule, which preferred a
+*lower* accept floor. The reversal is not a preference about
+conservatism for its own sake; it corrects a demonstrated defect. Top-1
+accuracy is **invariant** to the accept floor, because it is read from the
+full scored set rather than from a threshold comparison, and escalation
+ties across much of the floor range. P4 is therefore frequently the
+deciding key, and in its old direction it selected the least conservative
+configuration that still passed. Where two configurations are
+statistically indistinguishable, the rule now prefers the one that claims
+less.
+
+**Gates and preferences are computed in that order, and reported
+separately.** Eligibility is determined for every configuration first,
+with each configuration's failed gates recorded; only then is the eligible
+set ordered. A preference can therefore never reach a configuration that
+failed a gate, and a run whose eligible set is empty reports **no
+selection**, exactly as the ungated round did.
+
+**Claim volume.** The 100-claim minimum in G2 is **hard**. The figure of
+**300 claims is aspirational**: it is reported at both ends with
+"target met" or "target unmet" stated, and it is **not** a gate. Two
+reasons. It is unreachable at the pessimistic end at the dataset sizes
+this document fixes — a development run produced 266 claims at an accept
+floor of 0.80 from 405 admitted events — so binding it would make every
+configuration ineligible for a reason that is a measurement artifact
+rather than a safety property. And G3 already does the work: thin claim
+volume widens the interval, and a wide interval fails the upper bound on
+its own.
+
+**G3 is not weakened if it proves unsatisfiable.** If no configuration can
+reach an upper bound at or below 0.05 at achievable claim volumes, the
+permitted responses are a larger split, pre-registered, or an accepted and
+documented limitation with no configuration selected. Lowering the bound,
+widening the interval's nominal coverage, or reverting to the point
+estimate are not permitted responses.
+
+#### The interval method, and the design-effect safeguard
+
+The interval in G3 is fully specified here so that a run cannot choose a
+method after seeing a result.
+
+**Primary method: the 95 per cent Wilson score interval** on the
+claim-level count, as "Evaluation metrics and their denominators" already
+defines it, with the quantile fixed at 1.959963984540054.
+
+It is the primary method because clustering was looked for and not found,
+and because it is the **more conservative** of the two methods
+considered. On the development split the false strong claims fell in
+distinct projects — eleven claims in eleven different projects, none with
+two — the estimated intraclass correlation was at most 0.0031 and the
+estimated design effect between 1.00 and 1.03. A project-level cluster
+bootstrap produced a **narrower** interval than Wilson at every accept
+floor examined. Wilson is also deterministic, which a pre-registered gate
+requires, and it handles a zero-error run natively.
+
+**Diagnostic reported every run:** claims per project, and the estimated
+design effect. Both the intraclass correlation and the design effect are
+computed **only** by the estimator set out in "ICC and the design effect,
+stated mathematically" below, which uses the unequal-size corrected
+cluster size *m₀*. That definition is the single authoritative one: no
+other formula for either quantity appears in this document, and in
+particular the design effect is **not** computed from a plain mean cluster
+size, which overstates the effective size when claim counts per project
+differ.
+
+**The safeguard, in three parts.** Clustering is mechanistically possible
+even though it was not observed: activity names are drawn from a shared
+pool, so a project that happens to hold two near-identical names is
+error-prone for every report touching that element, which is a
+project-level property. The safeguard is therefore pre-registered rather
+than chosen later, and it is stated as three separate rules so that
+nothing about it is left to a run's discretion:
+
+> 1. **Wilson is the default interval.** G3 is read from the Wilson upper
+>    bound in every run.
+> 2. **The project-level cluster bootstrap is computed every run, as a
+>    diagnostic**, and reported alongside Wilson whatever the design
+>    effect turns out to be. It is always computed, so the decision to
+>    compute it can never depend on a result.
+> 3. **Where the estimated design effect exceeds 1.5, the larger of the
+>    two upper bounds governs G3.** Below that threshold the bootstrap
+>    remains a reported diagnostic and does not govern.
+
+**The rule is "larger bound", never "whichever passes."** Reading the
+bound that admits a configuration would make the safeguard a loophole, and
+it is written as a maximum for that reason. The larger bound is used even
+where the Wilson bound passes and the cluster bound does not, and
+regardless of which method the run's author might prefer. Equally, below
+the 1.5 threshold a *narrower* bootstrap bound never displaces Wilson:
+the safeguard can only ever tighten the gate, never loosen it.
+
+Phrased plainly, so that no summary of this document can soften it: a
+cluster-aware interval is **not adopted as the criterion**. Wilson is the
+criterion. The bootstrap is a diagnostic that becomes binding only when
+the clustering it diagnoses actually appears, and then only in the
+direction that makes G3 harder to pass.
+
+**The cluster bootstrap is fully specified**, so that it is deterministic
+and reproducible:
+
+| Parameter | Value |
+|---|---|
+Resampling unit | the **project** — every claim belonging to a resampled project is included, and projects are drawn with replacement |
+Number of units per replicate | the **full project count** of the split, including projects with no claims |
+Statistic | the **ratio estimator**: total false claims over total claims, across the resampled projects |
+Replicates | **4000** |
+Interval method | **percentile**, at the 2.5th and 97.5th percentiles |
+Percentile estimator | **linear interpolation between the two nearest order statistics** — NumPy's `method="linear"`, equivalently Hyndman and Fan type 7. Fixed here because NumPy offers thirteen estimators and a later default change must not move an interval |
+Replicate ordering | the interval is computed from the **sorted** replicate statistics, so it does not depend on draw order |
+Bootstrap seed | **20261109** — see "A newly registered bootstrap parameter" below |
+Random number generator | **NumPy `numpy.random.default_rng`**, bit generator **PCG64** |
+NumPy version | **exactly the version pinned in `backend/requirements.txt`** (2.5.4 at adoption) — see "Version enforcement" below |
+Degenerate replicates | a replicate whose resampled projects contain no claims at all is discarded and redrawn, and the number of redraws is reported |
+
+**A newly registered bootstrap parameter.** The value `20261109` is a
+**new parameter registered by this amendment**. It is *not* a dataset
+seed, it is not one of the seeds listed under "Dataset sizes, seeds and
+leakage", and it is unrelated to the unchosen development and held-out
+seeds **D** and **H**. It seeds only the resampling of projects inside the
+diagnostic interval; it never influences which data is generated, and
+changing it could change an interval's third decimal place but no row of
+any split. It is recorded here, in the contract, because a reproducible
+interval needs its seed fixed in advance as much as a reproducible dataset
+does.
+
+**Reproducibility requires the generator as well as the seed.** A seed
+alone does not determine a stream: the same integer yields different draws
+under different generators, and NumPy's legacy `RandomState` and modern
+`default_rng` differ. The rows above therefore fix the generator family,
+the bit generator, the percentile estimator and the library version.
+
+**Version enforcement.** Every run records the NumPy version it used.
+
+> A run executed under **any NumPy version other than the one pinned in
+> `backend/requirements.txt`** is classified as **non-reproducible** and
+> is **ineligible for configuration selection** until the discrepancy is
+> resolved — either by running under the pinned version or by
+> pre-registering a new pinned version and re-running.
+
+A version mismatch is therefore not a caveat attached to an otherwise
+usable result. It disqualifies the run from selecting anything, in the
+same way an unassessable claim volume does. Nothing in this clause
+authorizes changing the pin: `backend/requirements.txt` is a complete
+freeze and is altered only by its own deliberate decision.
+
+**ICC and the design effect, stated mathematically.** Let the clusters be
+the projects with **at least one strong claim**; projects with no claims
+contribute no information to the correlation and are excluded from the
+estimator, though they are still resampled by the bootstrap. For cluster
+*i* of *k*:
+
+- *n_i* — strong claims in cluster *i*; *N* = Σ *n_i*;
+- *y_i* — false strong claims in cluster *i*;
+- *p̂_i* = *y_i* / *n_i*, and the pooled rate *p̂* = Σ *y_i* / *N*.
+
+Then:
+
+| Quantity | Definition | Degrees of freedom |
+|---|---|---|
+Between-cluster mean square | **MSB** = ( Σ *n_i* ( *p̂_i* − *p̂* )² ) / ( *k* − 1 ) | *k* − 1 |
+Within-cluster mean square | **MSW** = ( Σ *n_i* *p̂_i* ( 1 − *p̂_i* ) ) / ( *N* − *k* ) | *N* − *k* |
+Unequal-size corrected cluster size | **m₀** = ( *N* − ( Σ *n_i*² ) / *N* ) / ( *k* − 1 ) | — |
+Intraclass correlation | **ICC** = max( 0, ( MSB − MSW ) / ( MSB + ( m₀ − 1 ) × MSW ) ) | — |
+Design effect | **deff** = 1 + ( m₀ − 1 ) × ICC | — |
+
+- **Unequal cluster sizes** are handled by *m₀* rather than by a plain
+  mean cluster size. Claim counts per project differ substantially — 6 to
+  18 on the first gated development split — and the plain mean overstates
+  the effective size when they do.
+- **Projects with zero claims** are excluded from *k*, *N* and every sum
+  above. They remain in the bootstrap's resampling universe, because a
+  claim-free project is a possible draw.
+- **Negative ICC is truncated to zero**, as the `max(0, ·)` shows. A
+  negative estimate means less within-cluster similarity than chance and
+  carries no information that would widen an interval.
+- **Degenerate cases.** Where *k* < 2 the between-cluster mean square is
+  undefined and the ICC is **unavailable**, not zero; the design effect is
+  then reported as unavailable and the safeguard's 1.5 trigger cannot
+  fire, which is reported explicitly rather than read as "below 1.5".
+  Where *N* = *k*, the within-cluster mean square is undefined and the
+  same applies.
+
+**The trigger threshold stays at 1.5**, unchanged by this specification.
+
+**A note on previously quoted figures.** The intraclass correlation of at
+most 0.0031 and the design effect of 1.00 to 1.03 quoted earlier in this
+section were computed, before this estimator was specified, with a
+simplified within-cluster term that used the pooled rate rather than the
+per-cluster sum above. The qualitative finding they support is robust and
+does not depend on the estimator: the false strong claims fell in eleven
+distinct projects with none holding two, which is dispersion rather than
+clustering. The **numeric** ICC and design effect are to be recomputed
+under the estimator specified here in the next run, and that run's figures
+supersede the quoted ones.
+
+The bootstrap's known limitations are recorded rather than discovered
+later: at low error counts many replicates contain no errors, so the lower
+bound collapses to zero and the upper tail is unstable; and percentile
+cluster bootstraps are weak below roughly thirty clusters, which is close
+to the project counts this document fixes. Those limitations are why it is
+a safeguard rather than the primary method.
+
+#### Locator agreement as a strong-claim precondition
+
+**Adopted 2026-11-09. Not yet implemented.** This is a change to the
+matcher, so it requires a new matcher version. It changes **no score and
+no ranking**, and it **introduces no new routing outcome** — but it
+**can change which existing outcome an event receives**, by withholding
+`single_strong_candidate` and making `low_confidence` applicable instead.
+Those are different claims, and the distinction matters: "no new outcome"
+is a statement about the vocabulary, while the outcome an individual event
+receives does change. See "Resolved: a locator conflict routes to
+`low_confidence`" below.
+
+**The rule.**
+
+> A `single_strong_candidate` outcome additionally requires that the
+> statement and the leading candidate do **not conflict on a locator**.
+
+A **locator** is a pair of a *kind* and a *value*, both drawn from a
+deployment-configured lexicon.
+
+**The conflict test, stated once and precisely.** Compare the statement
+with the leading candidate. Each side yields a set of locator kinds, and,
+for each value family, a set of values. Then:
+
+> A **conflict** exists if and only if there is at least one **kind set or
+> value family that both sides mention and in which their sets are
+> disjoint** — that is, they share no member of it.
+>
+> Equivalently: compare only what both sides speak about, and conflict on
+> any such comparison where they have nothing in common.
+
+In every other case there is no conflict. The test is applied
+independently to the kind sets and to each value family, and the overall
+verdict is a conflict if any one of those independent comparisons
+conflicts.
+
+**Partial overlap is not a conflict, and this is a decision.** Where both
+sides mention a family and their value sets **intersect without being
+equal**, there is no conflict on that family. The worked example the
+decision turns on:
+
+| | Values in one family |
+|---|---|
+Statement | { A, B } |
+Candidate | { A, C } |
+
+The sets share **A**, so they are not disjoint, so **this is not a
+conflict** — even though the statement also says B and the candidate also
+says C.
+
+The alternative reading, under which any non-identical pair of sets
+conflicts, is **rejected** for two reasons. First, it contradicts the
+asymmetry this rule is built on: a shared value is positive evidence of
+agreement, and the extra values make the comparison *ambiguous about
+scope* rather than *contradictory about place*, so abstention is the
+required treatment of it. Second, a statement that legitimately spans two
+locations — "poured bays one and two" against a schedule activity for bay
+one — is ordinary reporting, and manufacturing a conflict there would
+withhold a correct strong claim on the basis of the statement covering
+more ground than the activity.
+
+The consequence is stated plainly so that no implementation has to infer
+it: **a single shared member in a family or kind set is enough to clear
+that comparison**, whatever else either side mentions. Conflict requires a
+comparison with *nothing* in common.
+
+**A conflict withholds a strong claim. It does not reject the
+candidate.** Precisely, and exhaustively:
+
+| The rule does **not** | The rule **does** |
+|---|---|
+modify any score | withhold the existing `single_strong_candidate` outcome |
+remove or exclude any candidate | let the event follow the **existing** escalation behaviour |
+reorder or re-rank anything | record that locator evidence conflicted, as a reason and in the explanation |
+add a new routing outcome | — |
+change the outcome **vocabulary** or its precedence | — |
+
+The candidate keeps its score, its rank and its position in the stored
+list. A rule that nudged a score would re-enter the threshold argument
+this rule exists to avoid, and a rule that removed the candidate would
+destroy the evidence a reviewer needs.
+
+**Reconciling "changes no routing outcome" with "withholds the strong
+claim."** The two are consistent in this sense: the rule adds no outcome
+to the vocabulary and alters no outcome's definition or precedence. It
+changes *which existing outcome a particular event receives*, in exactly
+the way an identifier conflict already does — that case, too, withholds
+`single_strong_candidate` without having introduced any outcome of its
+own.
+
+**The problem this resolves.** The identifier case works because
+`identifier_conflict` is itself a member of the outcome precedence, so
+withholding the strong claim leaves that outcome applicable. A locator
+conflict has no such member. Verified against the current router: for a
+leader above the accept floor with an adequate margin and no identifier
+blocker, the only precedence member present is
+`single_strong_candidate`, and the remaining reasons are informational.
+Withholding it with nothing in its place would leave **no applicable
+outcome**, which the router treats as an unreachable error.
+
+#### Resolved: a locator conflict routes to `low_confidence`
+
+**Decided 2026-11-09.** Of the three possible resolutions — overload
+`low_confidence`, overload `ambiguous`, or add a `locator_conflict`
+outcome — the first is adopted. `ambiguous` is semantically wrong, because
+ambiguity is a statement about the margin between two candidates. A new
+outcome is excluded by the v1.0 constraint against adding one.
+
+**The rule.**
+
+> A locator conflict **blocks an otherwise applicable
+> `single_strong_candidate` outcome and makes the existing
+> `low_confidence` outcome applicable.** The primary outcome is then
+> `low_confidence`, by the unchanged precedence, and **`locator_conflict`
+> is recorded as a distinct reason** alongside it.
+
+**What `low_confidence` means in this case, which is not what its name
+suggests.** Read here, it means **no defensible strong activity claim can
+be made** — *not* that the similarity score is low. A locator-blocked
+event may carry a high score; on development data such candidates scored
+up to 0.915. The score is not reinterpreted, reduced or doubted. What is
+withheld is the system's willingness to present one candidate as *the*
+match when the locator evidence contradicts it.
+
+This overloading is the cost of the resolution and is recorded plainly:
+`low_confidence` now carries two distinguishable situations, a leader
+below the accept floor and a leader blocked by locator evidence. **The
+reason is what distinguishes them**, and both must be distinguishable
+wherever the outcome is read:
+
+| Situation | Primary outcome | Reason recorded |
+|---|---|---|
+Leader below the accept floor | `low_confidence` | the ordinary score-based case; no locator reason |
+Leader blocked by locator evidence | `low_confidence` | **`locator_conflict`** |
+
+A consumer that needs the score-based meaning alone must therefore read
+the reason list, exactly as a consumer of a stored match result already
+has to read the explanation to tell an identifier-only row's zero from a
+measured zero.
+
+**What is preserved**, restating the constraints this resolution operates
+under:
+
+- The candidate keeps its **score, its rank, its position in the stored
+  list, and its availability to the reviewer**. It is not removed, not
+  rejected and not reordered.
+- Only the **existing escalation behaviour** applies: `low_confidence` is
+  already an escalating outcome, so the event escalates by the ordinary
+  path with nothing added.
+- Only the **existing outcome vocabulary** is used. `locator_conflict` is
+  a **reason, never an outcome**: it is not added to the outcome
+  precedence, and no new routing path exists.
+- No `no_match` outcome, and no other new outcome, is introduced in v1.0.
+
+**Interaction with higher-precedence outcomes is unchanged.** Where
+`no_candidates`, `insufficient_text`, `identifier_conflict` or
+`identifier_not_found` also applies, that outcome still takes precedence
+over `low_confidence`, since it sits above it in the unchanged order. A
+locator conflict never displaces a higher-precedence outcome, and the
+`locator_conflict` reason survives in the reason list in that case, in the
+same way an identifier reason survives being outranked.
+
+#### Code changes this resolution requires
+
+Documented here rather than implemented, because the current router cannot
+express the resolution as written. Two changes are needed, and neither
+alters an outcome, a threshold or the precedence:
+
+1. **`locator_conflict` must be addable to the reason list.** The router
+   builds its reasons as `tuple(name for name in REASON_ORDER if name in
+   applicable)`, and `REASON_ORDER` is exactly the outcome precedence
+   followed by the informational reasons. A reason absent from both is
+   **silently dropped**. Verified: `'locator_conflict' in REASON_ORDER` is
+   `False` today, so recording it would require extending the reason
+   ordering.
+
+   It must **not** simply be appended to `INFORMATIONAL_REASONS`. That
+   tuple is documented as reasons describing identifier evidence that are
+   never an outcome, and the router uses membership in it as a test on the
+   identifier state. A locator conflict is neither identifier evidence nor
+   informational — it **blocks** an outcome. It is therefore the first
+   *blocking reason that is not itself an outcome*, and the reason
+   vocabulary needs a third category to hold it, distinct from both
+   outcomes and informational reasons.
+
+2. **The locator verdict must reach the router.** `route` takes a scoring
+   result and a configuration, and neither carries any locator
+   information today. The verdict for the leading candidate must be
+   computed where the text and the candidate are both available — the
+   assembly path — and carried on the scoring result, or else passed to
+   `route` explicitly. Whichever shape is chosen, the router must remain
+   a pure function of its inputs, and the lexicon must stay configuration
+   loaded outside it.
+
+**The locator rule is not implementable until both changes are made**,
+and they are specified here so that the decision precedes the code rather
+than being taken inside it.
+
+#### How G3 and G5 account for these events
+
+Locator-blocked events must not vanish from the measurement. Stated
+explicitly for each affected criterion:
+
+- **G5, escalation over positives.** A blocked positive receives
+  `low_confidence`, which is an escalating outcome, so it **counts in the
+  escalation numerator** and remains in the positive denominator. It is
+  not excluded from either. The rule therefore shows up as a *higher*
+  escalation rate, which is the honest cost of withholding a claim.
+- **G3, the false-strong-match rate.** Its denominator is the set of
+  strong claims. A blocked event is **no longer a strong claim**, so it
+  leaves that denominator — not by exclusion but because it is genuinely
+  no longer a claim about anything. That movement must be **visible, not
+  silent**: the locator conflict rate reports exactly how many events left
+  the denominator, over the evaluated population, which is why that figure
+  is required separately.
+- **The consequence runs both ways, and is recorded.** Removing claims
+  shrinks G3's denominator, and a smaller denominator **widens** the
+  Wilson interval. The locator rule can therefore make G3 harder to pass
+  in interval terms even while it lowers the point estimate. A run must
+  not present the point-estimate improvement without the interval
+  alongside it.
+- **Unaffected metrics.** Top-1 accuracy and stored-candidate recall are
+  computed from the scored set and the stored list, not from the outcome,
+  so a locator conflict changes neither. No metric definition in
+  "Evaluation metrics and their denominators" is modified by this
+  resolution; the metrics follow the outcome, and only the outcome moves.
+
+**Extraction is order-insensitive and typographically tolerant.** Both
+properties are load-bearing rather than refinements. A positional,
+exact-match variant was measured against the order-insensitive,
+typo-tolerant one on development data: it caught two fewer false claims
+and wrongly withheld **28 of 263** true claims, because reordered text
+breaks adjacency and because abbreviations and single-character typos read
+as conflicting values.
+
+**Deterministic extraction rules.** Fixed here so that two
+implementations cannot disagree:
+
+| Step | Rule |
+|---|---|
+Normalization | the matcher's existing `matching_text` normalization is **not** reused; locator extraction lowercases, replaces hyphens and underscores with single spaces, strips other punctuation, and collapses whitespace runs. Stated separately because the matcher's normalization may change under its own version and this rule must not move with it |
+Case | compared case-insensitively, after lowercasing |
+Tokenization | split on whitespace, after normalization; tokens are compared individually, never by position or adjacency |
+Edit distance | **Levenshtein** distance, as provided by the pinned RapidFuzz version |
+Maximum edit distance | **1**, and only for tokens of **4 characters or more**; shorter tokens must match exactly |
+Abbreviation matching | prefix match where the shorter token is a prefix of the longer and is at least **4 characters** long |
+Canonical kinds and families | supplied by the **versioned deployment lexicon**: a set of locator kinds, and a set of named value families each listing its member values. The lexicon's contents are configuration, not contract |
+Alias resolution | each alias maps to exactly one canonical kind or one canonical value, through the versioned alias table, applied before comparison |
+
+**Resolution order**, applied in this sequence and stopping at the first
+that matches: exact token match; alias-table lookup; prefix match;
+edit-distance match. Fixing the order matters because an alias and a
+near-miss could otherwise resolve differently depending on which was tried
+first.
+
+**Ambiguity always resolves to abstention.** Every case below abstains
+rather than inventing a conflict:
+
+| Case | Behaviour |
+|---|---|
+An alias maps to more than one canonical kind or value — an **alias collision** | **abstain**, and report the collision as a lexicon defect |
+A token matches two value families | **abstain** |
+A token matches a value within a family by edit distance but a different value exactly | the **exact** match wins, by the resolution order |
+A token resolves to a kind with no accompanying value, or a value with no kind | the fragment is **ignored**; it is a partial extraction and establishes nothing |
+Any token or phrase the lexicon does not recognize | **ignored**, never treated as a locator |
+Extraction yields nothing comparable on either side | **abstain** |
+Multiple locators on one side | all are extracted; the conflict test is applied independently to the kind sets and to each value family, and conflicts only where a comparison both sides make is **disjoint** |
+Partial overlap in a family — statement { A, B } against candidate { A, C } | **no conflict**: the sets share A, so the comparison is not disjoint. Extra values on either side make the comparison ambiguous about scope, not contradictory about place |
+The two sides extract **conflicting** readings of the same text — a kind present with two different values | **abstain**, because the statement's own locator is then indeterminate |
+
+**An invented conflict is the one failure mode this rule may not have.**
+Withholding a correct strong claim is a cost paid in review workload;
+manufacturing a conflict from a lexicon gap would be the rule producing
+false evidence about the schedule. Hence the asymmetry: every uncertainty
+abstains.
+
+**No generator knowledge enters the deployment matcher.** The lexicon and
+alias table are deployment configuration, loaded by the matcher and
+recorded in its version. The matcher contains no synthetic vocabulary, no
+list drawn from the evaluation generator, and no branch that behaves
+differently on generated input. The requirement that a split include
+out-of-lexicon schemes exists precisely so that this separation is
+measured rather than asserted.
+
+**Edge cases.** Every uncertain case resolves to *abstain*, so the rule
+can only ever withhold a strong claim on positive evidence of
+disagreement:
+
+| Case | Behaviour |
+|---|---|
+Same value family, different values | **conflict** |
+No locator on either side, or on one side | **abstain** |
+Multiple locators | **conflict** only where some kind set or value family that both sides mention is **disjoint** |
+Partial overlap — statement { A, B } against candidate { A, C } in one family | **no conflict**: they share A. One shared member clears that comparison, whatever else either side mentions |
+Typographical variation | tolerated before comparison, so it is not a conflict |
+Synonyms and aliases | resolved through the configured alias table; an unresolved alias **abstains** |
+Different kinds, same value | **conflict** — a bay and a level are different places |
+Ambiguous or unrecognized extraction | **abstain** |
+
+Missing or ambiguous evidence is never treated as proof of conflict. This
+is the same discipline the origin gate applies to an uncomparable
+identifier: an absence of evidence is not a disagreement.
+
+**No ground-truth label is read.** The rule is computed from the
+statement's text, the candidate activity's name, and the configured
+lexicon — all available at production time. Nothing in it consults a
+synthetic truth field, and it behaves identically on real and generated
+input.
+
+**The lexicon is frozen and versioned before the development split is
+generated.** The lexicon and its alias table carry a version identifier,
+are committed before any dataset for the round exists, and are recorded in
+the matcher version that uses them. This is required because the rule's
+measured performance on the first gated split was partly an artifact: the
+lexicon's vocabulary coincided with the generator's own qualifier
+vocabulary, which is why it abstained on nothing and sacrificed no true
+claim. A lexicon written after seeing a split, or fitted to it, would make
+any result unfalsifiable.
+
+**Both splits must include out-of-lexicon locator schemes.** A split
+generated for this rule deliberately contains locator schemes the frozen
+lexicon does not know — for example chainage, room numbering or drawing
+references — so that the rule's abstention behaviour is measured rather
+than assumed. A split whose locators are wholly inside the lexicon is not
+an adequate test of the rule.
+
+This applies to the **held-out split as well as the development split**.
+Four requirements bind both:
+
+1. Each **includes locator schemes outside the frozen deployment
+   lexicon**. A held-out split wholly inside the lexicon would measure the
+   rule under easier conditions than the development split and would
+   overstate it.
+2. Both use the **same frozen, versioned lexicon and alias table** — the
+   one committed before the development split was generated. The lexicon
+   is not revised between the two generations.
+3. They **share no locator value assigned to the same locator kind**, as
+   "Dataset sizes, seeds and leakage" requires.
+4. Each of these is **checked by explicit assertion at generation**, and
+   the assertions are reported, not assumed from the vocabulary
+   partition.
+
+**The population the rule is measured over.** The rule is a precondition
+on one outcome, so it is consulted for exactly one candidate per event:
+the leading candidate of an event that **would otherwise receive
+`single_strong_candidate`** — one whose leader has cleared the accept
+floor and the margin and carries no identifier blocker. That set is named
+here the **evaluated population**, and it is the denominator basis for all
+three figures.
+
+This is a decision, and it is recorded rather than assumed. The
+alternative reading of "all candidates evaluated" — every scored
+candidate, at every rank, for every event — is **rejected**, because the
+rule never examines ranks 2 and below nor any event that was not otherwise
+strong. Under that reading the abstention rate would be dominated by
+candidates the rule cannot affect and would fall as the stored-candidate
+limit rose, which measures the grid rather than the rule.
+
+**Three figures, reported separately**, never combined into one headline.
+Each is reported as an explicit numerator and denominator pair as well as
+a rate, so a reader can recompute it over a different population if they
+wish:
+
+| Figure | Numerator | Denominator |
+|---|---|---|
+**Locator abstention rate** | evaluated candidates for which the rule found no comparable locator, by any of the abstention cases in the edge-case table | the evaluated population |
+**Locator conflict rate** | evaluated candidates for which the rule found a conflict | the evaluated population |
+**True-claim sacrifice** | evaluated candidates that were **correct** and whose strong claim the rule withheld | evaluated candidates that were **correct** |
+
+Eligibility for inclusion, stated for each:
+
+- **Abstention and conflict rates** include every member of the evaluated
+  population and nothing else. Events the gate held or blocked never enter
+  it, because they reach no candidate ranking at all. Events whose leader
+  fell below the accept floor, or failed the margin, or carried an
+  identifier blocker never enter it either, because the rule is not
+  consulted for them.
+- **True-claim sacrifice** is restricted further, to those members of the
+  evaluated population whose leading candidate **is the event's true
+  activity**. A negative has no true activity and is therefore outside
+  this denominator entirely, in either part of the fraction.
+- **Abstention, conflict and agreement partition the evaluated
+  population.** Their three counts sum to it exactly, which is a
+  checkable property and should be asserted in the run's report.
+
+**Zero denominators.** Where a denominator is zero the figure is reported
+as **unavailable**, never as 0.0, under the rule this document already
+applies to every rate: an empty denominator is an absence of evidence, not
+a measured absence of the thing counted. In particular, a split producing
+no strong claims at all reports all three figures as unavailable rather
+than as a perfect score.
+
+**True-claim sacrifice is the rule's cost and is reported even when it is
+zero**, because a zero on a split whose locators all sit inside the
+lexicon means something quite different from a zero on a split that
+includes schemes the lexicon cannot read. The **relationship to the
+contract's existing metrics is additive**: none of these three figures
+replaces or modifies the false-strong-match rate, stored-candidate recall,
+escalation or any denominator defined in "Evaluation metrics and their
+denominators". They are reported alongside them.
+
+**Realistic usefulness is not assumed.** Construction schedules do use
+locators, so the mechanism transfers, but coverage on real text will be
+lower and alias handling is the known weak point: `grid A` against `grid
+alpha` must resolve through the alias table or abstain, never conflict.
 
 #### Dataset sizes, seeds and leakage
 
@@ -1431,6 +2089,12 @@ no held-out set generated.
   no shared normalized activity name, and the rule that generated datasets
   are not committed all carry over unchanged, extended by the assertion
   that no normalized project identifier is shared between splits.
+- **Added 2026-11-09:** the two splits must share **no locator value
+  assigned to the same locator kind**. The locator-agreement rule reads
+  that vocabulary, so a value shared between a development and a held-out
+  split under the same kind would leak the very distinction the rule is
+  measured on. Checked by assertion at generation, alongside the existing
+  checks, rather than assumed from the partition.
 - Both runs report report, event, positive, negative, verified, held,
   blocked and strong-claim counts, every denominator, and whether each
   criterion was assessable. Insufficient evidence is reported as
@@ -1445,7 +2109,159 @@ it carries no second copy of the five-step state rule, the comparison
 normalization or the gate's admission decision. Equivalence is asserted
 over complete results.
 
+#### Negative mechanisms and the blind-spot assumption
+
+**Adopted 2026-11-09.** Cross-project reports arise by four mechanisms,
+which the single proportion in "Reported project identifier distribution"
+bundles. They are separated here **for reporting only**:
+
+| Mechanism | Identifier carried | Detection |
+|---|---|---|
+No identifier | none | the gate **holds** the report |
+True-project identifier | the project it actually describes | the gate **catches** it as a conflict |
+Nonexistent identifier | a code no project holds | the gate **catches** it as a conflict |
+**Destination-project identifier** | the project it was imported into | **admitted — the gate's blind spot** |
+
+**The 15 per cent blind-spot proportion is unchanged.** It is not reduced,
+and the reason is recorded so that a later reader can judge it. The
+argument for reducing it is that a relabelled negative requires two
+correlated mistakes — filing into the wrong project *and* carrying that
+project's code — where detectable mis-filing requires one, so it should be
+rarer. That argument is **logically plausible but empirically
+unsupported**, and its independence premise is its weak point: a template,
+a copied header, or an export that stamps the destination project's code on
+every row makes both mistakes share one cause, under which the conjunction
+is common rather than rare. This project has no production corpus that
+could settle it. **Reducing a parameter after it caused a failure, on an
+argument whose premise cannot be checked, is not permitted.**
+
+**Composition may be reported; magnitude may not be reduced.** Splitting
+the assumption into parts that sum to less than 15 per cent would be a
+reduction dressed as a reclassification, and is forbidden.
+
+**The baseline, which is not a scenario.** The blind-spot share of **15
+per cent is the baseline**, and it is the *only* share at which a
+configuration's eligibility is determined. It is a parameter of the
+dataset the round is evaluated on, not one reading among several.
+
+| Share | Role |
+|---|---|
+**15 per cent** | **the baseline — determines pass and fail** |
+5 per cent | sensitivity analysis only |
+10 per cent | sensitivity analysis only |
+20 per cent | sensitivity analysis only |
+
+**Sensitivity reporting.** Alongside the baseline result, each run reports
+the false-strong-match rate and its interval at blind-spot shares of **5,
+10 and 20 per cent**. These three are **sensitivity analysis only**:
+
+- **No sensitivity scenario can qualify a configuration**, and none can
+  disqualify one. Eligibility is read at the baseline and nowhere else.
+- The 20 per cent scenario is a robustness check: a configuration that
+  fails it is **reported as fragile** and is not thereby disqualified.
+- The 5 and 10 per cent scenarios exist so a reader can see how much of
+  the result rests on this assumption.
+- Where a run's report tabulates all four shares together for comparison,
+  the baseline must be labelled as such in that table, so that its role
+  stays distinct from the three scenarios surrounding it.
+
+**Realized against generated proportions.** The first gated split
+generated 15 per cent but realized 8.4 per cent of cross-project reports
+in this mechanism, because 20 per cent of projects carry no identifier and
+those reports fall back to naming nothing. That interaction between two
+pre-registered parameters is documented here; the **generated** parameter
+stays at 15 per cent and the realized figure is reported as the figure of
+record, as "Counts are reported, never assumed" already requires.
+
+#### The re-centred grid
+
+**Adopted 2026-11-09.** The searched configurations for the round this
+amendment governs are the product of:
+
+- fuzzy weight 0.30, 0.40, 0.50, 0.60, 0.70, with the TF-IDF weight always
+  one minus the fuzzy weight;
+- accept floor 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, **0.75, 0.80,
+  0.85**;
+- margin 0.05, 0.10, 0.15, 0.20;
+- candidate floor 0.10, 0.15, 0.20.
+
+**Configuration-level comparison of the old and new grids.** The change is
+confined to one dimension, and the consequences are stated as checkable
+facts rather than as a summary:
+
+| | Old grid | New grid |
+|---|---|---|
+Fuzzy weights | 0.30, 0.40, 0.50, 0.60, 0.70 (5) | **identical** (5) |
+Accept floors | 0.40 … 0.70 in steps of 0.05 (7) | the same 7, **plus 0.75, 0.80, 0.85** (10) |
+Margins | 0.05, 0.10, 0.15, 0.20 (4) | **identical** (4) |
+Candidate floors | 0.10, 0.15, 0.20 (3) | **identical** (3) |
+Configurations | 5 × 7 × 4 × 3 = **420** | 5 × 10 × 4 × 3 = **600** |
+
+1. **All 420 original configurations are retained.** The old accept-floor
+   set is a subset of the new one and the other three dimensions are
+   unchanged, so the old grid is a strict subset of the new: **0
+   configurations removed**. Every configuration the first gated round
+   searched is searched again, under the same identity of fuzzy weight,
+   accept floor, margin and candidate floor.
+2. **The 180 additional configurations are genuinely additional.** They
+   are exactly the configurations whose accept floor is 0.75, 0.80 or
+   0.85: 5 × 3 × 4 × 3 = 180, and 600 − 420 = 180. None duplicates an
+   existing cell, and every added cell differs from every retained cell
+   in its accept floor.
+3. **No eligibility gate changes as a consequence.** G1 to G5 are
+   evaluated per configuration against fixed thresholds, so a
+   configuration's eligibility is a function of its own measured metrics
+   and nothing else. Widening the grid cannot alter the verdict on any
+   configuration already in it: the 420 retained cells are judged by
+   exactly the criteria that judged them before, and the 180 new cells
+   are judged by the same criteria. The grid determines what is
+   *considered*, never what is *allowed*.
+4. **P4 changes ordering only, and only after filtering.** The reversed
+   accept-floor preference is applied to the eligible set, which the
+   gates have already produced. A higher accept floor therefore cannot
+   make an ineligible configuration selectable, and the wider grid cannot
+   admit a configuration that fails a gate. The only thing P4's direction
+   can change is which of several *already-eligible* configurations is
+   chosen.
+
+**Why the old ceiling was wrong for this regime.** The 0.40–0.70 range was
+derived for the **ungated** matcher, which saw every event including
+foreign reports, whose scores spread across the range. The gate changed the
+input distribution: the events it admits are dominated by near-exact
+matches, so on development data the correct strong claims scored a minimum
+of 0.827 with a median of 1.000, while the false ones ranged from 0.653 to
+0.915. The region that separates them sits at roughly 0.75 to 0.85 and lay
+entirely outside the searched space. The grid was never re-derived for the
+regime the gate created.
+
+**Re-centring alone would change nothing**, which is why it is adopted
+together with the revised selection rule and not instead of it. Because
+top-1 accuracy is invariant to the accept floor and escalation ties across
+much of the range, the superseded rule's preference for a *lower* accept
+floor would have re-selected the same configuration from the wider grid.
+The grid and P4 are a single change in two places.
+
+#### Retired splits
+
+**Adopted 2026-11-09.** Neither existing gated split may be used to select
+a configuration again:
+
+- Seed **`20261104`** is a **spent held-out split**. Its run failed, that
+  result stands permanently, and it is never rerun, never tuned against
+  and never reported as a held-out result again.
+- Seed **`20261103`** is **retired from selection as inspected**. Its
+  per-project error structure, score distributions and four candidate
+  locator-rule variants were analysed in detail during the design reviews
+  that produced this amendment. A configuration selected on it would be
+  selected on data already examined closely.
+
+Both remain generated-on-demand and reproducible, and both remain valid
+for regression and reproducibility checks. Neither is deleted.
+
 #### Protocol
+
+**Superseded for any future round by "Revised protocol" below.** The steps
+in this subsection are the ones the first gated round followed.
 
 1. Update this contract first; this section is that update.
 2. Implement the gate and extend the generator, metrics and search.
@@ -1459,11 +2275,101 @@ over complete results.
    is not rerun against the same data, and its results never select a
    configuration or revise these criteria.
 
+#### Revised protocol
+
+**Adopted 2026-11-09, for the round this amendment governs.**
+
+Two new seeds are required: a development seed **D** and a held-out seed
+**H**. **Neither is chosen in this amendment**, and neither may equal a
+seed listed under "Retired splits".
+
+**Three phases, in order.** The phases separate approving this
+documentation from pre-registering the seeds from running anything, so
+that no single step both decides a parameter and uses it:
+
+| Phase | Content | Gate to leave the phase |
+|---|---|---|
+**A — Contract approval** | Incorporate every correction; present the complete documentation diff; wait for **explicit approval**. Only then may the documentation be committed. **No seed is selected in this phase.** | the documentation is approved and committed |
+**B — Pre-registration** | Select and record **D** and **H** in this document, before either dataset exists; confirm neither equals `20261103` or `20261104`; commit the updated pre-registration. | both seeds are committed |
+**C — Implementation and evaluation** | The eight steps below, in order. | — |
+
+Phase C's steps:
+
+| Step | Action | Committed before the next step? |
+|---|---|---|
+1 | Confirm this contract carries every threshold, the gates and preferences, the interval method and safeguard, the locator rule, the mechanism split, the grid, the minimum sizes, and **seeds D and H as recorded in Phase B**. | **yes, in Phase B** |
+2 | Freeze and version the locator lexicon and its alias table. | **yes** |
+3 | Implement the locator rule and the evaluation changes. No dataset is generated. | **yes** |
+4 | Generate the development split under **D**, including out-of-lexicon locator schemes, with the leakage and coverage assertions checked. Record its dataset hash. | yes |
+5 | Run the development search. Report by mechanism, with the sensitivity scenarios, the locator abstention, conflict and true-claim-sacrifice figures, and the design-effect diagnostic. | yes |
+6 | **If and only if** a configuration is eligible: freeze it under a new matcher version and commit it, with its fingerprint and every development figure. **This is the freeze point.** | **yes** |
+7 | Generate the held-out split under **H**, under the same frozen lexicon and with its own out-of-lexicon schemes and assertions, and run it **once**. Record its dataset hash. | yes |
+8 | Report the outcome, pass or fail, with every denominator. | — |
+
+**Held-out generation may not begin before step 6 has completed** — that
+is, before a development configuration has been frozen and every piece of
+required evidence below has been committed. Steps 4 to 8 are not
+reorderable, and the lexicon frozen at step 2 is the one both splits use.
+
+**Evidence that must be committed before step 7**, the held-out
+generation: the amended contract including both seeds; the versioned
+locator lexicon and alias table; the new matcher version and its
+fingerprint; the complete development report, listing every configuration
+with its failed gates, the mechanism breakdown, the sensitivity scenarios,
+the locator figures, the design-effect diagnostic and the development
+dataset hash; and a statement that **H has not been generated**, verifiable
+by inspection of every generation call site and by the absence of any
+committed dataset artifact.
+
+A failing held-out run under **H** is reported as a failure with its error
+cases. It is not rerun against that data, its results never select a
+configuration or revise a criterion, and **H joins the retired splits.**
+
+#### What the 2026-11-09 amendment does not change
+
+Recorded explicitly, because the amendment follows a failure and the
+temptation at such a moment is to reopen everything:
+
+- **The origin gate is unchanged.** Its policy, the five-step state
+  precedence, the assertion-against-conflict indicator, persistence,
+  admission, the review and correction operations, the approval
+  revalidation guard, its schema and its locking all stand exactly as
+  specified. The design reviews that produced this amendment looked for an
+  origin-state defect and **found none**: the gate behaved as specified,
+  and the failure lay in what the matcher claimed about the events the
+  gate admitted.
+- **No `no_match` routing outcome is added in v1.0.** The seven outcomes
+  already express "the report belongs here and nothing is a defensible
+  match", through `low_confidence`, and on development data that outcome
+  carried 62 of 88 admitted negatives and **none** of 317 admitted
+  positives. A distinct outcome would be a rename unless it came with a
+  second threshold below the accept floor to separate "a weak but
+  plausible leader" from "nothing close at all" — which would be a new
+  configuration parameter, a new matcher version and its own
+  pre-registration. It is worth revisiting when a review interface exists
+  whose users report the conflation as a problem; that evidence does not
+  exist yet.
+- **No threshold is relaxed.** 0.05, 0.90, 0.40, the 100-claim hard
+  minimum and exactness 1.0 are carried over untouched. The amendment's
+  substantive changes are an upper-bound test in place of a point
+  estimate, a reversed tie-break direction, and a wider grid — two
+  stricter, one bias-correcting.
+- **The failed held-out result stands.** It is not revisited, re-run or
+  re-described.
+- **`planbridge-matcher-2` stays frozen and stays not the default**, and
+  it is not held-out validated. Any configuration this round selects is a
+  new matcher version; matcher-2 is neither promoted nor edited.
+
 #### Not specified here
 
 The generator's phrasing for project names and codes; the report layer's
 field names; and how the envelope is presented in the report output. None
 of them changes a criterion or a denominator.
+
+The locator lexicon's contents and its alias table are configuration
+rather than contract: this document fixes that they are frozen and
+versioned before a split is generated, and that out-of-lexicon schemes
+must appear in the data, not which kinds or values they hold.
 
 Evaluation implications:
 

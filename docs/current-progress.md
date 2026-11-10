@@ -568,6 +568,147 @@ Runtime 3.1 s. The report is regenerable, and the **data** is verifiable
 without another evaluation: a test regenerates the held-out split and
 pins its hash, deliberately without computing any metric.
 
+### 2.13 The 2026-11-09 amendment — drafted, nothing implemented
+
+Three design reviews followed the failed held-out run and are kept as
+untracked working documents: `docs/origin-blind-spot-investigation.md`,
+`docs/matcher-design-review.md` and `docs/matcher-design-resolution.md`.
+Their conclusions are now in the contract, section 5. **No code, test,
+dataset, seed or configuration has changed, and no evaluation has been
+run.**
+
+**The diagnosis.** The failure was not an origin-evidence weakness. For a
+cross-project report carrying the destination project's own identifier,
+every available signal says it belongs to that project; what is false is
+the claim that its statement matches a particular activity *in* that
+project. On development data **10 of 11 false strong claims** were such
+reports. The gate behaved as specified, and **no origin-state defect was
+found**.
+
+**What the amendment changes**, all in contract section 5:
+
+| Change | Nature |
+|---|---|
+G3: the **95% upper confidence bound** ≤ 0.05, replacing the point estimate | **stricter** |
+P4: accept-floor tie-break reversed to prefer the **higher** floor | bias-correcting |
+Grid re-centred: accept floors to 0.85, 420 → **600** configurations | wider search, nothing removed |
+Gates G1–G5 as a filter; preferences P1–P6 ordering only the eligible set | makes existing intent unrepresentable to violate |
+Locator agreement as a strong-claim precondition | new matcher behaviour, new matcher version |
+300 claims aspirational, 100 hard | clarification, with unreachability stated |
+Mechanism split for reporting; **15% remains the sole baseline for pass/fail**, with 5/10/20% as sensitivity analysis only | composition only, magnitude unchanged |
+Locator-value leakage check | new assertion |
+`20261103` and `20261104` retired from selection | integrity |
+Eight-step revised protocol with the freeze at step 6 | ordering |
+
+**Why the interval change matters.** The superseded criterion tested a
+point estimate: 0.0401 over 274 claims, whose own 95 per cent interval
+reached **0.0704**. The evidence that the configuration was not safely
+under 0.05 was available on development data, and the criterion could not
+read it. Under G3 that configuration would have **failed on development**,
+before any held-out run.
+
+**Two corrections to earlier advice, recorded because they reversed.**
+
+- A **cluster-aware interval is not adopted as the criterion.** False
+  claims fell in 11 distinct projects, one each — dispersion rather than
+  clustering — and a project-level bootstrap produced a **narrower**
+  interval than Wilson at every floor, so adopting it as the criterion
+  would have *loosened* the gate.
+
+  **The ICC and design-effect numbers quoted during those reviews — an
+  ICC of at most 0.0031 and a design effect of 1.00–1.03 — are historical
+  estimates computed under a superseded calculation**, which used a
+  simplified within-cluster term and a plain mean cluster size. They are
+  **not** results under the estimator the amendment adopts, which uses the
+  per-cluster within sum and the unequal-size corrected cluster size *m₀*
+  defined in the contract. The qualitative finding does not depend on the
+  estimator; the numbers do, and they are to be recomputed in the next
+  run. No design-effect formula is restated here: the contract's
+  definition is the only one. The safeguard is therefore
+  three distinct rules: **Wilson is the default interval** and G3 is read
+  from it in every run; **the cluster bootstrap is computed every run as a
+  diagnostic** and reported alongside Wilson whatever the design effect
+  turns out to be, so the decision to compute it can never depend on a
+  result; and **where the design effect exceeds 1.5 the larger of the two
+  upper bounds governs G3** — never whichever one passes, and below that
+  threshold a narrower bootstrap bound never displaces Wilson. The
+  bootstrap is fully specified: project as the resampling unit, the full
+  project count per replicate, the ratio estimator, 4000 replicates, the
+  percentile method, and the **newly registered bootstrap parameter**
+  `20261109` with its generator (NumPy `default_rng`, PCG64, at the pinned
+  version). That value is a bootstrap seed, not a dataset seed, and is
+  unrelated to the unchosen **D** and **H**.
+- **No generator-knowledge-free locator rule works.** Three were measured
+  on development data: schedule-derived discriminator groups caught **0 of
+  11**; out-of-schedule tokens caught 4 but sacrificed **71 of 263** true
+  claims; out-of-schedule bigrams caught 5 and sacrificed 43. Only the
+  deployment-lexicon rule performs — 6 of 11 caught, 0 of 263 sacrificed —
+  and its lexicon coincided with the generator's own qualifier vocabulary,
+  so that result is partly an artifact. The contract therefore requires
+  the lexicon to be **frozen and versioned before the split is
+  generated**, the split to contain **out-of-lexicon locator schemes**,
+  and abstention, conflict rate and true-claim sacrifice to be **reported
+  separately**.
+
+**The grid comparison, verified rather than asserted.** The old
+accept-floor set is a subset of the new one and the other three
+dimensions are untouched, so the old grid is a strict subset of the new:
+5 × 7 × 4 × 3 = 420 becomes 5 × 10 × 4 × 3 = 600, with **0 configurations
+removed** and exactly **180 added**, all of them at accept floor 0.75,
+0.80 or 0.85. Eligibility is unaffected, because G1–G5 judge each
+configuration against fixed thresholds and nothing else, and P4 orders
+only the set the gates have already produced.
+
+**Three phases, so no step both decides a parameter and uses it.** Phase
+A approves and commits this documentation, choosing no seed. Phase B
+selects and records **D** and **H** before either dataset exists. Phase C
+runs the eight implementation and evaluation steps. The amendment
+deliberately chooses neither seed.
+
+**The routing question is resolved: a locator conflict routes to
+`low_confidence`.** The problem was real — withholding
+`single_strong_candidate` left **no applicable routing outcome**, verified
+against the current router, because `single_strong_candidate` is the only
+precedence member present for an otherwise-strong leader and the
+identifier case only works since `identifier_conflict` is itself in the
+precedence. Of the three options, overloading `low_confidence` was chosen:
+`ambiguous` is semantically wrong, since ambiguity concerns the margin
+between candidates, and a new outcome is forbidden in v1.0.
+
+`low_confidence` here means **no defensible strong claim can be made, not
+that the score is low** — blocked candidates scored up to 0.915 on
+development data. The two situations the outcome now carries are
+distinguished by a **`locator_conflict` reason**, which is a reason and
+never an outcome. The candidate keeps its score, rank, list position and
+availability to the reviewer, and the existing escalation path applies
+unchanged.
+
+**Two code changes are required before the rule is implementable**, both
+documented in the contract and neither implemented:
+
+1. **`locator_conflict` cannot currently be recorded.** Reasons are built
+   as `tuple(name for name in REASON_ORDER if name in applicable)`, and
+   `REASON_ORDER` is the outcome precedence plus the informational
+   reasons — so a reason in neither is **silently dropped**. Verified:
+   `'locator_conflict' in REASON_ORDER` is `False`. It must not simply
+   join `INFORMATIONAL_REASONS`, which is identifier-specific and used as
+   a membership test on the identifier state. A locator conflict is the
+   first **blocking reason that is not itself an outcome**, so the reason
+   vocabulary needs a third category.
+2. **The locator verdict cannot reach the router.** `route` takes a
+   scoring result and a configuration, and neither carries locator
+   information; the verdict must be computed on the assembly path and
+   carried to the router.
+
+**G3 and G5 account for these events explicitly.** A blocked positive
+escalates, so it counts in G5's numerator and stays in its denominator. It
+leaves G3's strong-claim denominator because it is no longer a claim — and
+that shrinkage **widens** the Wilson interval, so the rule can make G3
+harder to pass in interval terms even while lowering the point estimate.
+The locator conflict rate reports how many events left, so the movement is
+visible rather than silent. Top-1 accuracy and stored-candidate recall are
+outcome-independent and unaffected, and no metric definition changes.
+
 ---
 
 ## 3. Environment and configuration
@@ -861,7 +1002,8 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 |---|---|
 Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, and a matching service that consults admission |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **ran once and failed**: the false-strong-match rate was 0.0605 at the pessimistic end against a 0.05 limit. Not rerun, nothing retuned. A revised design needs a new split under a new seed. See section 2.12 |
+Held-out evaluation | **ran once and failed**: the false-strong-match rate was 0.0605 at the pessimistic end against a 0.05 limit. Not rerun, nothing retuned. See section 2.12 |
+Revised round under the 2026-11-09 amendment | **contract amended, nothing implemented**: new criteria, interval safeguard, locator rule, re-centred grid, retired splits and revised protocol are in the contract. Seeds D and H are not yet chosen and no dataset exists. See section 2.13 |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -899,9 +1041,10 @@ protocol fixes.** Nothing below may be reordered to get a result sooner:
    fingerprint `3531abb9…`, committed before any held-out run.
 6. ~~Generate the held-out split under seed `20261104` and run it once~~
    — **done, and it failed**: FSMR 0.0605 at the pessimistic end against
-   the 0.05 limit. See section 2.12. Seed `20261104` is now spent: a
-   revised design evaluates against a new split from a new seed, with
-   criteria pre-registered before that run.
+   the 0.05 limit. See section 2.12. Seed `20261104` is now spent.
+7. **The revised round.** The contract amendment of 2026-11-09 is drafted;
+   see section 2.13 for what it changes and for the eight-step protocol it
+   fixes. Nothing is implemented, no seed is chosen and no dataset exists.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
