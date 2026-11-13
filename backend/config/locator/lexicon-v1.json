@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "registry_version": "locator-lexicon-v1",
+  "kinds": [
+    {
+      "id": "bay",
+      "canonical": "bay",
+      "description": "A bay: a division of a structural frame or a slab pour."
+    },
+    {
+      "id": "grid",
+      "canonical": "grid",
+      "description": "A structural grid reference, by gridline letter."
+    },
+    {
+      "id": "zone",
+      "canonical": "zone",
+      "description": "A zone: a division of a site or floor plate for scheduling."
+    },
+    {
+      "id": "block",
+      "canonical": "block",
+      "description": "A block: a separate structure or group of structures on a site."
+    }
+  ],
+  "value_families": [
+    {
+      "id": "ordinal",
+      "values": [
+        { "id": "one", "canonical": "one" },
+        { "id": "two", "canonical": "two" },
+        { "id": "three", "canonical": "three" },
+        { "id": "four", "canonical": "four" }
+      ]
+    },
+    {
+      "id": "nato",
+      "values": [
+        { "id": "alpha", "canonical": "alpha" },
+        { "id": "bravo", "canonical": "bravo" },
+        { "id": "charlie", "canonical": "charlie" },
+        { "id": "delta", "canonical": "delta" }
+      ]
+    },
+    {
+      "id": "compass",
+      "values": [
+        { "id": "north", "canonical": "north" },
+        { "id": "south", "canonical": "south" },
+        { "id": "east", "canonical": "east" },
+        { "id": "west", "canonical": "west" }
+      ]
+    },
+    {
+      "id": "colour",
+      "values": [
+        { "id": "red", "canonical": "red" },
+        { "id": "blue", "canonical": "blue" },
+        { "id": "green", "canonical": "green" },
+        { "id": "amber", "canonical": "amber" }
+      ]
+    }
+  ],
+  "expected_pairings": []
+}
