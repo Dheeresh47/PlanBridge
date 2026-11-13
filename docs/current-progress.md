@@ -995,6 +995,138 @@ the pairing question would have to be reopened.
 
 ---
 
+### 2.15 Phase C step 2 — locator lexicon frozen, loader and tests done
+
+**Committed** as `b0988f7`, on top of the step 1 amendment `da0edc1`. The
+vocabulary was approved and frozen on 2026-11-13, and the loader, the
+combined fingerprint and the registry tests were implemented against it.
+The locator-agreement rule itself is **not** implemented: that is step 3
+and needs its own approval.
+
+**Artifacts.**
+
+| Path | Holds |
+|---|---|
+`backend/config/locator/lexicon-v1.json` | four kinds, four value families, sixteen canonical values |
+`backend/config/locator/aliases-v1.json` | the alias table, **empty** |
+`backend/config/locator/README.md` | provenance, the fingerprint, the append-only rule |
+`backend/app/locator_lexicon.py` | loader, strict validation, combined fingerprint |
+`backend/tests/test_locator_lexicon.py` | 104 registry tests |
+`docs/locator-lexicon-audit.md` | the evidence record behind the freeze |
+
+**Registry version** `locator-lexicon-v1`. **Combined fingerprint:**
+
+```
+015998a5a7ed9e0ceeea5180aaa2490e655f3ee9ef6d136669cab461003cd3a7
+```
+
+**The frozen vocabulary.** Kinds `bay`, `grid`, `zone`, `block`. Families
+`ordinal` (one, two, three, four), `nato` (alpha, bravo, charlie, delta),
+`compass` (north, south, east, west), `colour` (red, blue, green, amber).
+Reserved exclusions: kinds `level`, `wing`, `core`; families `elevation`
+and `function`; and the schemes chainage, room numbering and drawing
+references, which step 3 adds to both partitions as out-of-lexicon
+coverage.
+
+**Why the vocabulary is smaller than the generator's.** `partition_of`
+(`synthetic_dataset.py:302`) splits `QUALIFIERS` at its midpoint, and the
+list is ordered by kind, so **the two splits share no locator kind and no
+locator value**: development sees only `bay`, `level`, `grid` with
+ordinals and NATO, held-out only `zone`, `block`, `wing`, `core` with
+compass, colour, upper/lower and central/service. A lexicon drawn from one
+half alone would leave the other split entirely out-of-lexicon, so the
+rule would abstain on every event there and the held-out run would measure
+a different mechanism from the development run. The frozen selection is
+therefore **balanced**: eight in-lexicon and four out-of-lexicon locators
+in each partition.
+
+That also narrows a previously recorded figure. The 6-of-11 catch rate in
+`matcher-design-resolution.md` section 3.1 was measured on the development
+split, so it rests on three kinds and two families, not seven and six. The
+result is not wrong; its basis is narrower than its description.
+
+**No alias is registered, deliberately.** The one candidate with committed
+evidence — a single `a` resolving to `nato.alpha`, from the contract's
+`grid A` against `grid alpha` requirement — was **excluded** on safety
+grounds. As a single character it resolves wherever the English indefinite
+article appears, with no way to require a kind token beside it, so
+`erect a parapet grid` against `erect parapet grid delta` would yield a
+NATO comparison of `{alpha}` against `{delta}`, disjoint, and withhold a
+defensible strong claim on an article. The contract permits the
+requirement to be met by abstention instead. The hazard is **provably
+inert on synthetic data** — no generator pool contains any one-character
+token, and no transformation can produce one — which means the evaluation
+can never test it, so **no future run may be cited as evidence about
+single-character aliases** in either direction.
+
+**Provenance limitation, which the freeze does not lift.** Every canonical
+term also appears in the generator's `QUALIFIERS`, and this project has no
+production corpus. The vocabulary is **not** independently validated
+deployment terminology: selection rests on construction-domain knowledge
+supplied by the project owner, which is a judgement and not a measurement.
+`docs/locator-lexicon-audit.md` carries the per-term rationale, the
+exclusions and the evidence verdicts.
+
+**What the loader does, and deliberately does not.** It reads both
+documents, validates them strictly and exposes immutable lookup tables
+keyed by normalized token, using the contract's locator normalization and
+not the matcher's `matching_text`. Parsing is strict: a duplicate object
+key at any nesting level is refused rather than resolved to the last
+occurrence, and `NaN`, `Infinity` and `-Infinity` are refused outright —
+`json.loads` accepts all of them silently. Validation covers exact key
+sets at every level, supported schema versions, registry-version agreement
+across both documents, duplicate ids, normalization collisions among
+kinds, among values and across the two, a value claimed by two families, a
+token that is both a kind and a value, alias target existence, alias
+collisions, and an alias shadowing a canonical token. An empty alias table
+is valid configuration.
+
+It performs **no** tokenization, prefix matching, edit-distance matching or
+comparison between a statement and a candidate. Those are the rule, not
+the vocabulary.
+
+`expected_pairings` is validated for reference integrity and exposed as
+diagnostic data. Nothing consults it when resolving a token, and the
+registry exposes **no** accessor that takes a kind and returns permitted
+families, so a filtering reading is unrepresentable rather than merely
+unused. `block one` and `bay red` both resolve, which is the contract's
+unrestricted-pairing rule.
+
+**Fingerprint properties.** It hashes a format label, the registry
+version, then each document's canonical serialization under its own label
+and byte length, so content of one cannot be mistaken for content of the
+other. It depends on no path, timestamp or machine state. Because it is
+computed over the **parsed** documents, whitespace reformatting,
+object-key reordering and **line-ending conversion** do not change it,
+while any content change does — including reordering the `kinds` list,
+which is ordered content.
+
+> **Use the fingerprint, not the file hashes, as the tamper check.** Git
+> normalizes line endings, so the two JSON files' own SHA-256 values are
+> checkout-dependent: `lexicon-v1.json` hashes `b0c26a67f61a2c9e...` with
+> LF and `86c1f606512a0e1f...` with CRLF. The combined fingerprint is
+> `015998a5...` either way, verified by loading CRLF copies.
+
+**Test results** at `b0988f7`:
+
+| Suite | Result |
+|---|---|
+`test_locator_lexicon.py` | 104 passed |
+`-m "not slow"` | 816 passed, 5 deselected |
+`-m integration` | 128 passed, 693 deselected |
+`-m slow` | 5 passed, 816 deselected |
+
+The suite was 717 before this work; 717 + 104 = 821, which is how the
+deselect counts reconcile.
+
+**The registry is append-only.** A changed value, a new kind, a new alias
+or a removed term is a new version with its own documents and its own
+fingerprint, never an edit to a frozen one, on the same terms as the
+matcher configuration registry. `LOCATOR_REGISTRY_FINGERPRINT` is pinned
+in the loader and asserted by a test that must never regenerate it.
+
+---
+
 ## 3. Environment and configuration
 
 ### Setup
@@ -1293,8 +1425,9 @@ benchmark.
     computed.~~ **Resolved 2026-11-13** as an exact re-cut of the one
     generated split; see section 2.14, conflict 2.
 25. **Step 3 owes work that does not exist yet.** Verified absent from
-    `backend/app` and `backend/evaluation` at `727be14`: any locator or
-    lexicon module; any cluster bootstrap, ICC or design-effect
+    `backend/app` and `backend/evaluation` at `b0988f7`: any locator
+    **extraction** module — the lexicon module now exists, the extractor
+    does not; any cluster bootstrap, ICC or design-effect
     estimator; a project identifier on `EventObservation`, which the
     clustering estimator and the bootstrap need to group and resample by;
     a NumPy version record on a run, which "Version enforcement"
@@ -1313,6 +1446,21 @@ benchmark.
     locator verdict cannot reach `route`, which takes only a scoring
     result and a configuration. Verified: `'locator_conflict' in
     REASON_ORDER` is `False`.
+27. **The locator lexicon is frozen but its vocabulary is not
+    independently evidenced.** Every canonical term also appears in the
+    generator's `QUALIFIERS`, and this project has no production corpus,
+    so selection rests on construction-domain knowledge supplied by the
+    project owner. The 8/4 partition balance keeps the development and
+    held-out runs comparable, but coverage on real text will be lower and
+    the alias table is empty, so `grid a` abstains rather than resolving.
+    **Do not describe the vocabulary as validated deployment
+    terminology.** See section 2.15 and `docs/locator-lexicon-audit.md`.
+28. **The frozen registry's file-level hashes are checkout-dependent.**
+    Git normalizes line endings, so the SHA-256 of `lexicon-v1.json`
+    differs between an LF and a CRLF working tree. The **combined
+    fingerprint** `015998a5...` is computed over the parsed documents and
+    is line-ending independent, so it is the tamper check to use. A test
+    asserts it and must never regenerate it.
 
 ---
 
@@ -1330,49 +1478,34 @@ benchmark.
 
 ### Uncommitted work — read this before coding
 
-Two tracked documentation files are modified and **awaiting the user's
-approval to commit**. They are not scratch work; they are the drafted
-**Phase C step 1 amendment**, which resolves four contract conflicts the
-user approved on 2026-11-13.
+Only this file is modified. **Phase C steps 1 and 2 are both committed**,
+as `da0edc1` and `b0988f7`; what is uncommitted is this record of them.
 
 ```
  M docs/current-progress.md     (this file)
- M docs/project-contract.md
 ?? docs/matcher-design-resolution.md
 ?? docs/matcher-design-review.md
 ?? docs/origin-blind-spot-investigation.md
 ```
 
-**The Phase A amendment that previously occupied this section is
-committed**, as `727be14`. What is uncommitted now is the step 1 work
-described in section 2.14.
-
-- The **modified contract** carries the four resolutions of section 2.14:
-  the superseded banners that leave one authoritative grid and one
-  authoritative selection rule; the exact-re-cut sensitivity method; the
-  side-level locator-bearing definition; and unrestricted kind-to-family
-  pairing.
-- **No existing approved methodology changed; previously unspecified
-  methodology was formally specified.** Unchanged and byte-identical to
-  `727be14`: G1 to G5, P1 to P6, the 15 per cent baseline, the Wilson
-  method, the whole design-effect safeguard subsection, the conflict test,
-  the resolution order, the partial-overlap decision, the minimum sizes,
-  the phase order and the custody rules. **Newly specified** by this
-  amendment, where the contract previously said nothing: how a sensitivity
-  scenario is computed and how its interval is reported, the safeguard's
-  scope over those scenarios, the side-level locator-bearing boundary and
-  the kind-to-family pairing policy. Those are new contractual
-  specifications, binding on future runs.
+- **The locator-agreement rule is not implemented.** Step 3 needs its own
+  approval. No matcher, routing, generator or evaluation file has been
+  touched: the step 2 commit adds files and modifies none.
+- **The frozen lexicon must not be edited.** The registry is append-only;
+  a change of any kind is a new version with its own fingerprint. See
+  section 2.15 and `backend/config/locator/README.md`.
 - **The Phase B1 pre-registration draft is untouched**, and remains
   approved draft wording that becomes the pre-registration only at commit
   **B1**, after Phase C steps 1 to 3. **No draw may occur until B1
-  exists.** No seed value appears anywhere in either file.
-- **No implementation file is touched.** `git diff -- backend/` is empty;
-  no lexicon exists; no dataset was generated.
+  exists.** No seed value appears in any committed file.
+- **No dataset was generated or modified** and no seed was drawn. The
+  existing test suite regenerates both gated splits in memory for hash
+  and leakage checks, which the contract sanctions as regression and
+  reproducibility use; no held-out evaluation was run.
 - The **three untracked documents** are the design investigations behind
   the 2026-11-09 amendment. Everything load-bearing from them is already
-  in the contract and in this file; they are kept as working notes and are
-  intentionally not tracked.
+  in the contract, in this file and in the lexicon audit; they are kept as
+  working notes and are intentionally not tracked.
 
 **A new session must not commit, revert or rewrite these without being
 asked.** The user reviews a complete diff before each documentation
@@ -1447,39 +1580,22 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS NOT CODE.** It is the user's approval of the
-> **uncommitted Phase C step 1 amendment** described in sections 2.14 and
-> 5. Until it is approved and committed, step 2 may not begin: the
-> contract's protocol requires step 1 to be committed before step 2.
+> **THE NEXT ACTION IS APPROVAL, NOT CODE.** Phase C steps 1 and 2 are
+> committed, as `da0edc1` and `b0988f7`. What is uncommitted is this
+> file's record of them, described in section 5. Step 3 may not begin
+> until it is authorized separately.
 >
-> **What that commit is and is not.** It commits the four approved
-> conflict resolutions: the superseded banners leaving one authoritative
-> grid and one authoritative selection rule, the exact-re-cut sensitivity
-> method, the side-level locator-bearing definition and unrestricted
-> kind-to-family pairing. It changes **no existing approved
-> methodology** — no threshold, gate, preference, interval rule, phase
-> order or custody rule — while **formally specifying** the sensitivity
-> methodology, the safeguard's scope over it, the locator extraction
-> boundary and the pairing policy, none of which the contract previously
-> fixed. It does **not** touch the Phase B1 pre-registration draft, which
-> stays approved draft wording until commit **B1**.
->
-> **Step 0 — now.** Present the complete diff of
-> `docs/project-contract.md` and `docs/current-progress.md`
-> (`git diff -- docs/project-contract.md docs/current-progress.md`), wait
-> for explicit approval, then commit **only those two files** with a
+> **Step 0 — now.** Present the diff of `docs/current-progress.md`, wait
+> for explicit approval, then commit **only that file** with a
 > documentation-only message. Do **not** draw a seed, generate a dataset,
-> create a lexicon, touch `backend/`, or authorize Phase B execution as
-> part of that commit.
+> edit the frozen lexicon, touch the matcher, or begin step 3.
 >
-> **Step 1 — after that commit: Phase C steps 2 and 3.** Freeze and
-> version the locator lexicon and its alias table (step 2), committing it
-> **before** step 3, which is what makes it unfittable to any split; then
-> implement the locator rule and the evaluation changes (step 3). The
-> lexicon must honour the two decisions of section 2.14: it declares
-> kinds and families as independent dimensions, and any pairings it
-> records are documentation and diagnostics, never a filter. **No dataset
-> is generated in either step.**
+> **Step 1 — then Phase C step 3, on its own approval.** Implement the
+> locator-agreement rule and the evaluation changes. Known issue 25 lists
+> what step 3 owes and known issue 26 the two router changes that must
+> land with it. The frozen lexicon is an input to that work and is **not**
+> edited by it: it is append-only, and a change of any kind would be a new
+> version with a new fingerprint. **No dataset is generated in step 3.**
 >
 > **Step 2 — then Phase B**, as two separately authorized commits: **B1
 > commits the finalized method and all structural assertions, and that
