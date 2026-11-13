@@ -729,7 +729,7 @@ only the set the gates have already produced.
 **Phase ordering, revised 2026-11-10.** Phase A approves and commits the
 documentation, choosing no seed. Phase A puts the corrected **matcher
 evaluation** criteria and configuration selection rule (gates G1 to G5 and
-the P1 to P4 preference order — nothing to do with seeds), the custody
+the P1 to P6 preference order — nothing to do with seeds), the custody
 rules, the seed-authority clarification and this phase order **into
 force**; it carries the seed-selection method only
 as **approved draft wording**, which the later B1 commit turns into the
@@ -848,6 +848,150 @@ harder to pass in interval terms even while lowering the point estimate.
 The locator conflict rate reports how many events left, so the movement is
 visible rather than silent. Top-1 accuracy and stored-candidate recall are
 outcome-independent and unaffected, and no metric definition changes.
+
+---
+
+### 2.14 Phase C step 1 — four conflicts resolved, amendment drafted
+
+A read-only assessment of Phase C steps 1 to 3, made at `727be14`, found
+four unresolved contract conflicts. The user approved a resolution for
+each on 2026-11-13, and the drafted amendment is **uncommitted**; see
+section 5.
+
+**What the four do and do not do, stated precisely, because the
+distinction matters to a later audit.** **No existing approved
+methodology was changed**: no threshold, gate, preference, interval rule,
+phase order or custody rule differs from `727be14`. What the amendment
+does is **formally specify what was previously unspecified** — the
+sensitivity methodology, the scope of the design-effect safeguard over
+it, the locator extraction boundary and the kind-to-family pairing policy
+— and **remove a contradiction** between two passages of the contract.
+Three of the four resolutions settle an ambiguity; conflict 1 removes the
+contradiction.
+
+The sensitivity and safeguard-scope wording is therefore **new
+contractual specification**, binding on any future run, even though it
+leaves the existing interval methodology untouched. It should not be
+described as a no-op.
+
+**Conflict 1 — two competing statements of the grid and the selection
+rule.** `### Matching configuration and evaluation policy` still stated
+the ungated round's 7-floor, 420-cell grid, its point-estimate
+constraints and a tie-break ending in *lower* accept floor, while
+"The re-centred grid" states 600 cells and "Second revision of the
+criteria and selection rule" states G1 to G5 and P1 to P6 with P4
+reversed. The 2026-11-09 subsections carry adoption banners; the policy
+subsection carried none, so a reader going top to bottom met the stale
+text last.
+
+> **Resolved** by the treatment already used on "Revised pre-registered
+> criteria": a scope banner on the policy subsection, and a
+> `**Superseded**` prefix on each of its three stale bullets naming the
+> provision that governs. The historical text is **retained**, not
+> deleted. Sole-authority sentences were added under "The re-centred grid"
+> and "Second revision". The subsection's other provisions stay in force,
+> and several are load-bearing — `Evaluation metrics and their
+> denominators` is what "The interval method" cites for the Wilson
+> definition.
+
+**Conflict 2 — the sensitivity method was unspecified.** The contract
+requires the false-strong-match rate and its interval at blind-spot shares
+of 5, 10 and 20 per cent, without saying how they are obtained.
+
+> **Resolved** as an **exact re-cut** of the same generated split, which
+> is neither of the two options originally considered — reweighting, or
+> regenerating three datasets — and is better than both.
+>
+> The generator consumes one uniform draw per report **unconditionally**
+> (`gated_dataset.py:226`), and the two bands the share moves between,
+> naming nothing and naming the destination project, **consume no further
+> randomness** (`gated_dataset.py:258` and `:261`). Moving the cut
+> therefore perturbs no part of the stream: every report keeps its draw,
+> its activity, its text and its transformation. A scenario is the dataset
+> the generator would itself produce at that share under the same seed.
+>
+> Consequences: the 20 per cent scenario **extrapolates nothing**, because
+> the reports it admits are already in the baseline split and merely held,
+> and their scores already exist — `build_evidence_cache`
+> (`evidence.py:232`) covers every event, not only the admitted ones. One
+> dataset and one hash are preserved, the ordinary Wilson interval applies
+> to each scenario unchanged, and no new estimator or pre-registered
+> parameter is introduced. Eligibility is still read at the 15 per cent
+> baseline alone.
+>
+> The recorded assumption is that freed probability mass goes to the
+> adjacent "names nothing" band. It is **immaterial to every criterion**:
+> a report in either candidate band is not admitted, so the claim
+> denominator and the rate are identical either way.
+
+**The safeguard's scope was a second question, settled separately on
+2026-11-13.** The committed contract did **not** establish whether the
+design-effect safeguard reaches a sensitivity scenario: its rules 1 and 3
+are scoped to G3, which is read at the baseline alone, while rule 2 is
+scoped to the run. The resolution recorded in the contract limits the
+safeguard to **baseline G3 eligibility**:
+
+- the baseline is unchanged in every respect — bootstrap, resampling unit,
+  seed `20261109`, the 1.5 threshold and the larger-bound rule all stand;
+- each scenario reports an **ordinary Wilson interval** and nothing more,
+  with no scenario bootstrap, no scenario design effect and no scenario
+  application of the threshold;
+- the four-share table must label the baseline's figure the
+  safeguard-governed eligibility bound and the scenario figures ordinary
+  Wilson bounds, so no reader takes all four rows to be adjusted alike.
+
+Two alternatives were rejected. Applying the safeguard **per scenario**
+would need a seed or stream rule for several bootstraps in one run, which
+the single registered seed does not provide. Using the **baseline
+diagnostic as a flag** on the scenario bounds was rejected because a
+design effect estimated on the baseline's claim set does not characterize
+any scenario's different claim set. The contract states the prohibitions
+that keep this from drifting, and records that the resolution is a
+decision taken there rather than something the contract already said.
+
+**Conflict 3 — "a kind with no accompanying value" was undefined.** The
+extraction rules forbid using position or adjacency, which leaves
+"accompanying" with no meaning. The case is not hypothetical: the
+`PARTIAL` transformation (`synthetic_dataset.py:393`) truncates text, and
+`update for the week commission balustrade grid` against
+`commission balustrade bay four` is among the inspected split's eleven
+false strong claims.
+
+> **Resolved** at the level of the **side**, not the fragment: a side
+> participates only where it yields at least one canonical kind **and** at
+> least one canonical value, and the rule **abstains** if either side does
+> not. A fragment-level rule is unimplementable, because deciding which
+> fragment is unpaired needs exactly the adjacency the rules forbid.
+>
+> The cost is recorded in the contract: a bare-kind statement abstains
+> where a more aggressive reading would find a conflict, so measured power
+> is lower by at least that one claim. The stricter reading was
+> **refused** because the only evidence for it sits in a split retired
+> from selection as inspected, and because a partial extraction is an
+> uncertainty, which this rule abstains on everywhere else.
+
+**Conflict 4 — no kind-to-value-family mapping was specified.**
+
+> **Resolved** as **unrestricted pairing**: kinds and value families are
+> independent dimensions, any kind may co-occur with any family, and no
+> mapping acts as an extraction filter. A lexicon may record expected
+> pairings as documentation and as a defect diagnostic, never as a filter,
+> and the policy adds no abstention case.
+>
+> The conflict test already compares kind sets and value families
+> independently, so a matrix has no role in it; a matrix is a second thing
+> to extend per scheme, and a half-added scheme would abstain silently
+> rather than fail visibly; and on generated data the two readings are
+> equivalent, because `QUALIFIERS` (`synthetic_dataset.py:127`) emits only
+> coherent pairs. The residual risk — an incidental ordinal or colour word
+> inside locator-bearing text — is suppressed by conflict 3's rule, which
+> admits values only from a side that also yields a kind, and measured by
+> the true-claim-sacrifice figure.
+
+**Dependency worth remembering:** conflict 3's resolution is what makes
+conflict 4's safe. If the locator-bearing requirement were ever relaxed,
+unrestricted pairing would admit bare value tokens into comparisons and
+the pairing question would have to be reopened.
 
 ---
 
@@ -1135,7 +1279,33 @@ benchmark.
     addresses the prior structural exposure and decides whether reuse is
     permissible. No replacement seed, no redraw, and no silent change to
     the lexicon, generator or assertions.
-22. **The locator rule needs two code changes before it is
+22. ~~Ambiguity: "a kind with no accompanying value" and the
+    kind-to-family pairing policy.~~ **Both resolved 2026-11-13** and
+    drafted into the contract; see section 2.14, conflicts 3 and 4. The
+    rule is side-level locator-bearing, and pairing is unrestricted with
+    no mapping acting as a filter.
+23. ~~Contradiction: two statements of the search grid and the selection
+    rule.~~ **Resolved 2026-11-13** by superseded banners that retain the
+    ungated round's text; see section 2.14, conflict 1. One authoritative
+    grid (600 cells) and one authoritative selection rule (G1 to G5,
+    P1 to P6) now remain.
+24. ~~Open: how the 5, 10 and 20 per cent sensitivity scenarios are
+    computed.~~ **Resolved 2026-11-13** as an exact re-cut of the one
+    generated split; see section 2.14, conflict 2.
+25. **Step 3 owes work that does not exist yet.** Verified absent from
+    `backend/app` and `backend/evaluation` at `727be14`: any locator or
+    lexicon module; any cluster bootstrap, ICC or design-effect
+    estimator; a project identifier on `EventObservation`, which the
+    clustering estimator and the bootstrap need to group and resample by;
+    a NumPy version record on a run, which "Version enforcement"
+    requires; the fourth leakage check for locator values; the three
+    locator figures; out-of-lexicon locator schemes in the generator,
+    whose `QUALIFIERS` currently coincide entirely with the proposed
+    lexicon; the 600-cell grid, whose `ACCEPT_FLOORS` still holds seven
+    values; G3 read from the Wilson upper bound, where `rejections_for`
+    still tests the point estimate; and P4 reversed, where
+    `selection_key` still sorts the accept floor ascending.
+26. **The locator rule needs two code changes before it is
     implementable**, both specified in the contract and neither written:
     `locator_conflict` cannot currently be recorded, because reasons are
     built from `REASON_ORDER` and a reason in neither the outcome
@@ -1148,50 +1318,60 @@ benchmark.
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `e1be0b4`
-  — *docs: amend the evaluation contract after the failed held-out run*.
+- **Branch:** `main`. **Latest commit:** `727be14`
+  — *docs: adopt the Phase A amendment and defer the B1 pre-registration*.
+  Its parent is `e1be0b4`, the 2026-11-09 amendment.
 - **Working tree: NOT clean.** See "Uncommitted work" immediately below.
-- **`origin/main` is at `29723ea`; `main` is 19 commits ahead and
+- **`origin/main` is at `196ec81`; `main` is 20 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
   Nothing has ever been pushed from this run of work, by choice.
+- These figures were verified at the time of writing. A session that needs
+  them current should re-read them from `git`, not from this file.
 
 ### Uncommitted work — read this before coding
 
 Two tracked documentation files are modified and **awaiting the user's
-approval to commit**. They are not scratch work; they are a drafted
-contract amendment that has been through several review rounds.
+approval to commit**. They are not scratch work; they are the drafted
+**Phase C step 1 amendment**, which resolves four contract conflicts the
+user approved on 2026-11-13.
 
 ```
  M docs/current-progress.md     (this file)
- M docs/project-contract.md     (+392 / -10 at the time of verification)
+ M docs/project-contract.md
 ?? docs/matcher-design-resolution.md
 ?? docs/matcher-design-review.md
 ?? docs/origin-blind-spot-investigation.md
 ```
 
-- The **modified** files hold two different kinds of content, and the
-  distinction is the whole point of the commit boundary:
-  - **In force on commit (Phase A):** the corrected **matcher
-    evaluation** criteria and configuration selection rule — gates G1 to
-    G5 and the P1 to P4 preference order, which concern matcher
-    configurations and **not** seeds — the **custody rules** for `H` and
-    its data, the **seed-authority clarification**, and the **revised
-    phase order** that puts Phase B between Phase C steps 3 and 4.
-  - **Approved draft only, NOT pre-registered by this commit:**
-    everything under the contract heading "Phase B1 pre-registration
-    draft". That text becomes the pre-registration when it is committed
-    as **B1**, after Phase C steps 1 to 3 — not before.
-- The drafted B1 material is: the nine-digit seed range, exclusions, the
-  `abs(D − H) >= 1000` separation rule, `secrets.randbelow` selection, ten
-  ordered candidate pairs, the structural assertions in four groups (to be
-  frozen by B1), staged Stage A / Stage B validation, the failure policy,
-  the selection terminology, the rationale, and B2's recording
-  requirements.
-  **No seed value appears anywhere in it** — that is deliberate, and B1 is
-  defined as containing none. **No draw may occur until B1 exists.**
+**The Phase A amendment that previously occupied this section is
+committed**, as `727be14`. What is uncommitted now is the step 1 work
+described in section 2.14.
+
+- The **modified contract** carries the four resolutions of section 2.14:
+  the superseded banners that leave one authoritative grid and one
+  authoritative selection rule; the exact-re-cut sensitivity method; the
+  side-level locator-bearing definition; and unrestricted kind-to-family
+  pairing.
+- **No existing approved methodology changed; previously unspecified
+  methodology was formally specified.** Unchanged and byte-identical to
+  `727be14`: G1 to G5, P1 to P6, the 15 per cent baseline, the Wilson
+  method, the whole design-effect safeguard subsection, the conflict test,
+  the resolution order, the partial-overlap decision, the minimum sizes,
+  the phase order and the custody rules. **Newly specified** by this
+  amendment, where the contract previously said nothing: how a sensitivity
+  scenario is computed and how its interval is reported, the safeguard's
+  scope over those scenarios, the side-level locator-bearing boundary and
+  the kind-to-family pairing policy. Those are new contractual
+  specifications, binding on future runs.
+- **The Phase B1 pre-registration draft is untouched**, and remains
+  approved draft wording that becomes the pre-registration only at commit
+  **B1**, after Phase C steps 1 to 3. **No draw may occur until B1
+  exists.** No seed value appears anywhere in either file.
+- **No implementation file is touched.** `git diff -- backend/` is empty;
+  no lexicon exists; no dataset was generated.
 - The **three untracked documents** are the design investigations behind
-  the amendment. Everything load-bearing from them is already in the
-  contract and in this file; they are kept as working notes and are
+  the 2026-11-09 amendment. Everything load-bearing from them is already
+  in the contract and in this file; they are kept as working notes and are
   intentionally not tracked.
 
 **A new session must not commit, revert or rewrite these without being
@@ -1268,29 +1448,38 @@ The six-step evaluation plan, with steps 1-5 done:
 ### The exact next step
 
 > **THE NEXT ACTION IS NOT CODE.** It is the user's approval of the
-> **uncommitted Phase A documentation** described in section 5. Until
-> that is approved and committed, nothing in Phase C may begin.
+> **uncommitted Phase C step 1 amendment** described in sections 2.14 and
+> 5. Until it is approved and committed, step 2 may not begin: the
+> contract's protocol requires step 1 to be committed before step 2.
 >
-> **What that commit is and is not.** It commits the contract
-> corrections, the custody rules, the seed-authority clarification and the
-> revised phase order **as binding**, and the seed-selection method and
-> its structural assertions **as approved draft wording only**. It is
-> **not** the B1 pre-registration: B1 is a separate, later commit, made
-> after Phase C steps 1 to 3, and it is B1 that registers the method.
+> **What that commit is and is not.** It commits the four approved
+> conflict resolutions: the superseded banners leaving one authoritative
+> grid and one authoritative selection rule, the exact-re-cut sensitivity
+> method, the side-level locator-bearing definition and unrestricted
+> kind-to-family pairing. It changes **no existing approved
+> methodology** — no threshold, gate, preference, interval rule, phase
+> order or custody rule — while **formally specifying** the sensitivity
+> methodology, the safeguard's scope over it, the locator extraction
+> boundary and the pairing policy, none of which the contract previously
+> fixed. It does **not** touch the Phase B1 pre-registration draft, which
+> stays approved draft wording until commit **B1**.
 >
 > **Step 0 — now.** Present the complete diff of
 > `docs/project-contract.md` and `docs/current-progress.md`
 > (`git diff -- docs/project-contract.md docs/current-progress.md`), wait
 > for explicit approval, then commit **only those two files** with a
 > documentation-only message. Do **not** draw a seed, generate a dataset,
-> touch `backend/`, or authorize Phase B execution as part of that commit.
+> create a lexicon, touch `backend/`, or authorize Phase B execution as
+> part of that commit.
 >
-> **Step 1 — after that commit: Phase C steps 1 to 3.** Confirm the
-> contract's thresholds (step 1, which deliberately does **not** reference
-> the seeds, because Phase B has not run yet); freeze and version the
-> locator lexicon and its alias table (step 2); then implement the locator
-> rule and the evaluation changes (step 3). **No dataset is generated in
-> any of these.**
+> **Step 1 — after that commit: Phase C steps 2 and 3.** Freeze and
+> version the locator lexicon and its alias table (step 2), committing it
+> **before** step 3, which is what makes it unfittable to any split; then
+> implement the locator rule and the evaluation changes (step 3). The
+> lexicon must honour the two decisions of section 2.14: it declares
+> kinds and families as independent dimensions, and any pairings it
+> records are documentation and diagnostics, never a filter. **No dataset
+> is generated in either step.**
 >
 > **Step 2 — then Phase B**, as two separately authorized commits: **B1
 > commits the finalized method and all structural assertions, and that
@@ -1308,7 +1497,7 @@ The six-step evaluation plan, with steps 1-5 done:
 
 **Why the ordering is what it is.** The gate's design is complete, and
 the **matcher evaluation criteria** it will be judged by — gates G1 to G5
-and the P1 to P4 selection preferences, revised by the 2026-11-09
+and the P1 to P6 selection preferences, revised by the 2026-11-09
 amendment and **committed in `e1be0b4`** — are pre-registered. That is the
 only thing "pre-registered" refers to in this sentence. It does **not**
 refer to the **seed-selection method or its structural assertions**, which
@@ -1336,15 +1525,21 @@ result sooner:
    criteria, the interval safeguard, the locator rule, the re-centred
    600-cell grid, the retired splits and the revised protocol are all in
    the contract. See section 2.13.
-8. **The 2026-11-10 Phase A amendment** — **drafted and UNCOMMITTED**,
-   awaiting approval. It carries the custody rules, the seed-authority
-   clarification and the revised phase order as binding, and the
-   seed-selection method as **approved draft wording that is not yet
-   pre-registered**. The pre-registration is the later **B1** commit. See
-   section 5, "Uncommitted work".
-9. **Phase C steps 1 to 3, then Phase B, then Phase C steps 4 to 8** —
-   not started. No seed chosen, no dataset generated, no locator code
-   written.
+8. **The 2026-11-10 Phase A amendment** — **committed** as `727be14`. It
+   carries the custody rules, the seed-authority clarification and the
+   revised phase order as binding, and the seed-selection method as
+   **approved draft wording that is not yet pre-registered**. The
+   pre-registration is the later **B1** commit.
+9. **The 2026-11-13 Phase C step 1 amendment** — **drafted and
+   UNCOMMITTED**, awaiting approval. Four approved conflict resolutions.
+   They change **no existing approved methodology**, and they **formally
+   specify** the sensitivity methodology, the safeguard's scope over it,
+   the locator extraction boundary and the pairing policy, which the
+   contract had left unspecified. See section 2.14 and section 5,
+   "Uncommitted work".
+10. **Phase C steps 2 and 3, then Phase B, then Phase C steps 4 to 8** —
+    not started. No lexicon exists, no seed chosen, no dataset generated,
+    no locator code written.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -1832,11 +2027,12 @@ load-bearing rules, in brief:
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
 6. **Start from "The exact next step" in section 6.** The immediate
-   action is **not code**: it is presenting the uncommitted Phase A
-   documentation diff for approval. That commit does **not** pre-register
-   the seed-selection method; commit **B1**, after Phase C steps 1 to 3,
-   does. Section 5's "Uncommitted work"
-   explains what is in the tree and why it must not be discarded.
+   action is **not code**: it is presenting the uncommitted **Phase C
+   step 1** documentation diff for approval. That commit does **not**
+   pre-register the seed-selection method; commit **B1**, after Phase C
+   steps 1 to 3, does. Section 2.14 records what step 1 resolved, and
+   section 5's "Uncommitted work" explains what is in the tree and why it
+   must not be discarded.
 7. **The first gated round ran and its held-out evaluation FAILED.**
    Sections 2.9 to 2.13 record the gate's implementation, the development
    search that selected and froze `planbridge-matcher-2`, the single

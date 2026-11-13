@@ -1413,6 +1413,13 @@ no held-out set generated.
 
 **Adopted 2026-11-09, before the round it governs. Not yet implemented.**
 
+**This subsection is the sole authoritative statement of the eligibility
+criteria and the selection rule**: gates **G1 to G5** and preferences
+**P1 to P6**. The selection-constraints and selection-rule bullets under
+"Matching configuration and evaluation policy" state the ungated round's
+point-estimate constraints and its tie-break, and are retained there,
+under a superseded banner, as the record of that round.
+
 This revision follows a failed held-out run. Two of its three substantive
 changes are **stricter** than what they replace, and the third corrects a
 bias; none relaxes a limit. Every threshold carried over from the previous
@@ -1673,6 +1680,46 @@ receives does change. See "Resolved: a locator conflict routes to
 A **locator** is a pair of a *kind* and a *value*, both drawn from a
 deployment-configured lexicon.
 
+**Locator-bearing, defined at the level of a side.** Specified
+2026-11-13, resolving an ambiguity in the extraction rules below:
+"accompanying" had no definition once tokens are compared without position
+or adjacency.
+
+> After normalization and tokenization, each side — the statement, and the
+> leading candidate's activity name — yields a set of canonical locator
+> **kinds** and, for each value family, a set of canonical **values**. A
+> side is **locator-bearing** if and only if it yields at least one kind
+> **and** at least one value.
+>
+> Where **either side is not locator-bearing, the rule abstains.** No kind
+> set and no value family is compared, and no conflict can arise.
+>
+> The conflict test below is applied only where **both** sides are
+> locator-bearing. This is a precondition on when the test runs; the
+> test's own definition is unchanged by it.
+
+"Accompanying" is defined at the level of the **side**, not the fragment,
+because that is the only level at which it is decidable. Tokens are
+compared individually and never by position or adjacency, so which value
+accompanies which kind is not determinable, and a fragment-level rule
+could not be implemented deterministically by two implementations
+agreeing. A side carrying kinds but no values, or values but no kinds, is
+a **partial extraction and establishes nothing** — which is the rule this
+document already states, applied at the level where it can be applied.
+
+**The cost is recorded here rather than discovered later.** A statement
+truncated to a bare kind — `commission balustrade grid` against a
+candidate `commission balustrade bay four` — abstains under this rule,
+where a reading that admitted bare kinds into the kind-set comparison
+would find a conflict. One such case sits among the eleven false strong
+claims of the inspected development split, so the stricter reading would
+measure higher power. It is **refused** on two grounds. That split is
+retired from selection as inspected, so a rule adopted because it catches
+a claim visible there would be fitted to inspected data and its power
+would be unfalsifiable. And a partial extraction is an uncertainty, which
+this rule resolves to abstention in every other case; an exception made
+for this one would be the invented conflict the rule may not have.
+
 **The conflict test, stated once and precisely.** Compare the statement
 with the leading candidate. Each side yields a set of locator kinds, and,
 for each value family, a set of values. Then:
@@ -1896,10 +1943,11 @@ implementations cannot disagree:
 Normalization | the matcher's existing `matching_text` normalization is **not** reused; locator extraction lowercases, replaces hyphens and underscores with single spaces, strips other punctuation, and collapses whitespace runs. Stated separately because the matcher's normalization may change under its own version and this rule must not move with it |
 Case | compared case-insensitively, after lowercasing |
 Tokenization | split on whitespace, after normalization; tokens are compared individually, never by position or adjacency |
+Locator-bearing | a side participates in the comparison only where it yields at least one canonical kind **and** at least one canonical value; where either side does not, the rule **abstains**. See "Locator-bearing, defined at the level of a side" above |
 Edit distance | **Levenshtein** distance, as provided by the pinned RapidFuzz version |
 Maximum edit distance | **1**, and only for tokens of **4 characters or more**; shorter tokens must match exactly |
 Abbreviation matching | prefix match where the shorter token is a prefix of the longer and is at least **4 characters** long |
-Canonical kinds and families | supplied by the **versioned deployment lexicon**: a set of locator kinds, and a set of named value families each listing its member values. The lexicon's contents are configuration, not contract |
+Canonical kinds and families | supplied by the **versioned deployment lexicon**: a set of locator kinds, and a set of named value families each listing its member values. **Kinds and value families are independent dimensions: any kind may co-occur with any family, and no kind-to-family mapping acts as an extraction filter.** The lexicon's contents are configuration, not contract |
 Alias resolution | each alias maps to exactly one canonical kind or one canonical value, through the versioned alias table, applied before comparison |
 
 **Resolution order**, applied in this sequence and stopping at the first
@@ -1916,12 +1964,48 @@ rather than inventing a conflict:
 An alias maps to more than one canonical kind or value — an **alias collision** | **abstain**, and report the collision as a lexicon defect |
 A token matches two value families | **abstain** |
 A token matches a value within a family by edit distance but a different value exactly | the **exact** match wins, by the resolution order |
-A token resolves to a kind with no accompanying value, or a value with no kind | the fragment is **ignored**; it is a partial extraction and establishes nothing |
+A side yields kinds but no values, or values but no kinds | the side is **not locator-bearing**, so the rule **abstains**: a partial extraction establishes nothing. Decided at the level of the side, never the fragment — see "Locator-bearing, defined at the level of a side" |
+A kind and a value a deployment would not normally pair — `block one`, `bay red` | **extracted normally**; pairing is unrestricted, and expected pairings are documentation and a lexicon-defect diagnostic only, never a filter |
 Any token or phrase the lexicon does not recognize | **ignored**, never treated as a locator |
 Extraction yields nothing comparable on either side | **abstain** |
 Multiple locators on one side | all are extracted; the conflict test is applied independently to the kind sets and to each value family, and conflicts only where a comparison both sides make is **disjoint** |
 Partial overlap in a family — statement { A, B } against candidate { A, C } | **no conflict**: the sets share A, so the comparison is not disjoint. Extra values on either side make the comparison ambiguous about scope, not contradictory about place |
 The two sides extract **conflicting** readings of the same text — a kind present with two different values | **abstain**, because the statement's own locator is then indeterminate |
+
+**Unrestricted pairing between kinds and value families.** Specified
+2026-11-13, resolving a question the lexicon's definition left open.
+
+> A locator **kind** and a value **family** are independent dimensions of
+> the lexicon. Any kind may co-occur with any family, and **no
+> kind-to-family mapping acts as an extraction filter**: no token is
+> discarded because the pairing it would imply is implausible.
+>
+> A lexicon **may record** the pairings a deployment expects, as
+> documentation and as a lexicon-defect diagnostic, in the way an alias
+> collision is already reported as a defect. A recorded pairing is
+> **never** consulted during extraction and **adds no abstention case** to
+> the table above.
+
+Three reasons, recorded so the decision can be reviewed on its own terms.
+The conflict test compares kind sets and value families
+**independently**, so a pairing matrix has no role in the test as written
+and would amount to a second semantics for the rule. A mapping is a second
+thing to extend for every new locator scheme, and a scheme whose kinds
+were added while its pairings were forgotten would abstain silently rather
+than fail visibly — which is the opposite of what the out-of-lexicon
+requirement exists to achieve. And on data this generator produces the two
+readings are **equivalent**, because every generated locator is already a
+coherent pair, so a mapping's entire effect would fall on real text and on
+unseen schemes.
+
+**The residual risk is stated rather than designed around.** An ordinal or
+colour word appearing incidentally in locator-bearing text can enter a
+value family and make a comparison disjoint. A pairing matrix would not
+prevent it, because such text may carry a real kind token as well. What
+suppresses it is the **locator-bearing** requirement, which admits values
+only from a side that also yields a kind. What measures it is the
+**true-claim sacrifice** figure, which this document already requires be
+reported even when it is zero.
 
 **An invented conflict is the one failure mode this rule may not have.**
 Withholding a correct strong claim is a cost paid in review workload;
@@ -1944,7 +2028,7 @@ disagreement:
 | Case | Behaviour |
 |---|---|
 Same value family, different values | **conflict** |
-No locator on either side, or on one side | **abstain** |
+No locator on either side, or on one side — including a side yielding kinds but no values, or values but no kinds | **abstain**: such a side is not locator-bearing |
 Multiple locators | **conflict** only where some kind set or value family that both sides mention is **disjoint** |
 Partial overlap — statement { A, B } against candidate { A, C } in one family | **no conflict**: they share A. One shared member clears that comparison, whatever else either side mentions |
 Typographical variation | tolerated before comparison, so it is not a conflict |
@@ -2165,6 +2249,139 @@ the false-strong-match rate and its interval at blind-spot shares of **5,
   the baseline must be labelled as such in that table, so that its role
   stays distinct from the three scenarios surrounding it.
 
+**The scenarios are computed by exact re-cut of the same split.**
+Specified 2026-11-13, fixing a method this subsection previously left
+open.
+
+> Each scenario share *s* in {0.05, 0.10, 0.20} is evaluated against the
+> **same generated split** the baseline uses. For every report, the
+> evidence kind and the expected origin state are recomputed with the
+> blind-spot cut at *s* in place of 0.15; admission is re-derived from
+> those recomputed states; and every metric is recomputed over the
+> resulting admitted set.
+>
+> A scenario is a **deterministic derived view** of the baseline dataset.
+> It is **not** a second dataset and **not** a second generation
+> procedure. No generated row changes, and the split keeps the single
+> dataset hash it is recorded under.
+>
+> Each scenario's interval is the ordinary **95 per cent Wilson interval**
+> on that scenario's own claim count, computed by the **Primary method**
+> statement of "The interval method, and the design-effect safeguard" —
+> that is, Wilson alone, at the quantile that subsection fixes, and
+> **not** the safeguard that follows it there. See "Scope of the
+> design-effect safeguard over the sensitivity scenarios" below, which
+> settles that boundary.
+>
+> The re-cut itself introduces **no weighted estimator and no
+> reweighting**, and this method adds **no pre-registered parameter**.
+
+**Why a re-cut is exact rather than an approximation.** The generator
+consumes **one uniform draw per report, unconditionally**, before any
+branch is taken, and the two bands the share parameter moves between —
+naming nothing, and naming the destination project — **consume no further
+randomness**. Moving the cut therefore perturbs no part of the random
+stream: every report keeps its own draw, its activity, its text, its
+transformation and its reported activity identifier, and the only thing
+that changes is which of those two bands a report falls in. A scenario is
+consequently the dataset the generator would itself produce at that share
+under the same seed, rather than an estimate of it.
+
+Three consequences follow, each of them checkable:
+
+- **The 20 per cent scenario extrapolates nothing.** The reports it admits
+  are already present in the baseline split, carrying full text and a real
+  source activity; at 15 per cent they are merely held. Their component
+  scores are already computed, because the evidence cache covers every
+  event rather than only the admitted ones.
+- **The realized-against-generated interaction is preserved
+  automatically.** The fallback for a project with no `external_id` is a
+  property of the project, not of the draw, so the effect that realized
+  8.4 per cent from a generated 15 per cent operates identically at every
+  share.
+- **Gate classification exactness is unaffected.** A scenario's expected
+  state is recomputed from its own counterfactual reported code, so G1
+  remains exact by construction. Eligibility is in any case read at the
+  baseline and nowhere else.
+
+**The assumption this rests on, stated for the record.** Reducing the
+blind-spot share frees probability mass, and the re-cut reallocates it to
+the **adjacent "names nothing" band**, which is what a cumulative cut over
+a single draw implies. The alternative, reallocating it to the
+described-project band, is **immaterial to every criterion**: a report in
+either band is not admitted — one is held, the other caught as a conflict
+— so the admitted population, the claim denominator and the
+false-strong-match rate are identical under either reading, and only the
+reported mechanism composition differs. The assumption is therefore
+recorded for honesty, not because a measured quantity turns on it.
+
+**Scope of the design-effect safeguard over the sensitivity scenarios.**
+**Resolved 2026-11-13. This is a decision taken here, not a restatement of
+something the contract already settled.** The safeguard's rules 1 and 3
+are scoped to **G3**, which this subsection reads at the baseline and
+nowhere else, while its rule 2 is scoped to the **run**. Both readings
+were defensible from the text, so the boundary is fixed here rather than
+left to an implementation.
+
+> **A. The baseline is unchanged in every respect.** The ordinary 95 per
+> cent Wilson interval remains the primary interval method. The
+> project-level cluster bootstrap remains exactly as specified — its
+> resampling unit, statistic, replicate count, percentile estimator,
+> registered seed `20261109`, generator and version enforcement all
+> unaltered. The design-effect threshold remains **1.5**, estimated only
+> by "ICC and the design effect, stated mathematically". Where that
+> threshold is exceeded, **the larger of the two upper bounds governs
+> baseline G3**, exactly as rule 3 requires.
+>
+> **B. A sensitivity scenario reports an ordinary Wilson interval, and
+> nothing further.** Each of the 5, 10 and 20 per cent scenarios reports
+> the ordinary 95 per cent Wilson interval on its own claim count. **No
+> scenario-specific cluster bootstrap, no scenario-specific design-effect
+> calculation and no scenario-specific application of the 1.5 threshold is
+> introduced.** A scenario remains incapable of qualifying or
+> disqualifying a configuration.
+>
+> **C. The four-share table must distinguish the two.** Where a report
+> tabulates the four shares together, the baseline's figure is labelled
+> the **safeguard-governed eligibility bound** and the three scenario
+> figures **ordinary Wilson bounds**, so that no reader takes all four
+> rows to have undergone the same interval adjustment. This is additional
+> to the existing requirement that the baseline be labelled as the
+> baseline.
+
+**Why the safeguard stops at the baseline.** It protects an **eligibility
+decision**: it exists so that no configuration is admitted on an interval
+that clustering has made too narrow. A sensitivity scenario decides no
+eligibility — it describes how the measured rate moves under a different
+blind-spot assumption. Extending the safeguard to scenarios would widen
+its scope beyond the decision it was registered to protect, and would
+require a methodological choice that has not been approved: a seed or
+stream rule for several bootstraps in one run, which the single registered
+seed does not provide.
+
+**A baseline diagnostic is not transferable to a scenario, which is why it
+is not reported as one.** The design effect estimated at the baseline
+characterizes the baseline's claim set. It is **not** read as
+characterizing the uncertainty of any scenario's different claim set, and
+no scenario bound is flagged, widened or annotated on the strength of it.
+
+**What this clarification may not become.** Prohibited, so that neither an
+implementation nor a later reading can drift:
+
+- changing the bootstrap algorithm, its statistic, its replicate count,
+  its percentile estimator or its degenerate-replicate rule;
+- changing the resampling unit from the **project**;
+- introducing a new seed, or any rule allocating seeds or streams across
+  more than one bootstrap;
+- introducing a scenario-specific estimator of any kind;
+- changing the **1.5** threshold, in either direction or for any scope;
+- reading an **unavailable** design effect as a below-threshold result —
+  the degenerate-case clause already requires that it be reported
+  explicitly rather than read as "below 1.5", and that clause is
+  unchanged;
+- allowing a sensitivity scenario to influence eligibility, whether
+  directly or by informing a judgement that does.
+
 **Realized against generated proportions.** The first gated split
 generated 15 per cent but realized 8.4 per cent of cross-project reports
 in this mechanism, because 20 per cent of projects carry no identifier and
@@ -2175,8 +2392,14 @@ record, as "Counts are reported, never assumed" already requires.
 
 #### The re-centred grid
 
-**Adopted 2026-11-09.** The searched configurations for the round this
-amendment governs are the product of:
+**Adopted 2026-11-09.** **This subsection is the sole authoritative
+definition of the development search grid.** The grid bullet under
+"Matching configuration and evaluation policy" states the ungated round's
+420-cell grid and is retained there, under a superseded banner, as the
+record of that round.
+
+The searched configurations for the round this amendment governs are the
+product of:
 
 - fuzzy weight 0.30, 0.40, 0.50, 0.60, 0.70, with the TF-IDF weight always
   one minus the fuzzy weight;
@@ -2753,6 +2976,14 @@ rather than contract: this document fixes that they are frozen and
 versioned before a split is generated, and that out-of-lexicon schemes
 must appear in the data, not which kinds or values they hold.
 
+**What is contract, as of 2026-11-13**, so that the boundary is not
+mistaken: that kinds and value families are **independent dimensions** and
+that no kind-to-family mapping may filter an extraction; and that a side
+participates in the comparison only where it is **locator-bearing**.
+Which kinds exist, which families exist and which members they hold remain
+configuration. Whether a recorded pairing may be used to discard a token
+does not: that is fixed here, and a lexicon may not reintroduce it.
+
 Evaluation implications:
 
 - The failed development result must not be reused as evidence that this
@@ -2858,6 +3089,32 @@ before any schedule update.
 
 ### Matching configuration and evaluation policy
 
+**Scope, recorded 2026-11-13.** This subsection carries the search and
+selection provisions of the original **ungated** round, and its text is
+kept as the record of that round rather than deleted. Three of its bullets
+are **superseded** for any future round:
+
+| Superseded bullet | Governing provision |
+|---|---|
+Development search grid | **"The re-centred grid"** — the sole authoritative grid, of 600 configurations |
+Selection constraints | **"Second revision of the criteria and selection rule"** — the eligibility gates **G1 to G5** |
+Selection rule | **"Second revision of the criteria and selection rule"** — the preferences **P1 to P6** |
+
+**Every other provision of this subsection remains in force**, and later
+sections depend on several of them: `Configurable parameters`,
+`Provisional initial values`, `No qualifying configuration`, `Freeze`, the
+`Held-out protocol`, `Evaluation metrics and their denominators` — which
+"The interval method, and the design-effect safeguard" cites for the
+Wilson definition — and `Dataset adequacy and leakage`. Nothing in this
+banner changes any threshold, gate, preference or interval rule; it
+records which of two existing statements governs.
+
+The same treatment was already applied to "Revised pre-registered
+criteria", whose text is likewise retained under a superseded banner. This
+banner exists because that treatment was not extended to this subsection
+when it was written, leaving two statements of the grid and the selection
+rule in force at once.
+
 Weights and thresholds are configuration, selected on development data and
 frozen before the held-out evaluation.
 
@@ -2869,18 +3126,25 @@ frozen before the held-out evaluation.
 - **Provisional initial values:** equal component weights, candidate floor
   0.15, accept floor 0.55, margin 0.10, five stored candidates. These are
   provisional until the development selection below has run.
-- **Development search grid:** the configurations searched are exactly the
-  product of
+- **Development search grid:** **Superseded** — see "The re-centred
+  grid". Retained as the ungated round's record. The configurations
+  searched are exactly the product of
   - fuzzy weight 0.30, 0.40, 0.50, 0.60, 0.70, with the TF-IDF weight
     always 1 minus the fuzzy weight;
   - accept floor 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70;
   - margin 0.05, 0.10, 0.15, 0.20;
   - candidate floor 0.10, 0.15, 0.20.
-- **Selection constraints:** a configuration qualifies only if it satisfies
+- **Selection constraints:** **Superseded** — see "Second revision of the
+  criteria and selection rule", which replaces this point-estimate test
+  with gates G1 to G5. Retained as the ungated round's record. A
+  configuration qualifies only if it satisfies
   all of a false-strong-match rate at or below 0.05, at least 100 strong
   match claims, stored-candidate recall at or above 0.90, and an escalation
   rate over positives at or below 0.40.
-- **Selection rule:** among qualifying configurations, maximize top-1
+- **Selection rule:** **Superseded** — see "Second revision of the
+  criteria and selection rule", whose preferences P1 to P6 reverse the
+  accept-floor direction. Retained as the ungated round's record. Among
+  qualifying configurations, maximize top-1
   accuracy; break ties by lower escalation rate, then lower fuzzy weight,
   then lower accept floor, then lower margin, then lower candidate floor.
   The rule is fixed before the search runs.
