@@ -2547,6 +2547,78 @@ a configuration again:
 Both remain generated-on-demand and reproducible, and both remain valid
 for regression and reproducibility checks. Neither is deleted.
 
+#### The generator vocabulary is versioned
+
+**Amended 2026-11-14, before the round it governs.** A generated split's
+identity carries a **vocabulary version** alongside its seed and its
+partition. Vocabulary versions are **append-only**: a registered version is
+never edited, and a change of any kind is a new version.
+
+| Version | Used by | Status |
+|---|---|---|
+`vocabulary-v1` | the four existing splits, seeds `20261101` to `20261104` | **frozen; never edited** |
+`vocabulary-v2` | the round this amendment governs, under **D** and **H** | carries the locator schemes |
+
+**Why versioning was required.** The out-of-lexicon locator schemes the
+locator rule needs cannot be introduced into `vocabulary-v1` without
+changing what the retired seeds generate. Activity names are built as
+*action element locator*, so a change to the locator vocabulary changes
+every activity name and every event text, and with them:
+
+| Artifact | Recorded value |
+|---|---|
+Held-out dataset hash, from the one authorized run | `fa600e4dc57eba4a1c0dce4e22fb052bf3be561616e3dc3c5974d9c56521baa5` |
+Development dataset hash | `f17dc78f83191893f6b75d29db5c577a60ea6d123fc3f66b2f71c286491507c4` |
+Recorded development figures | 405 admitted events, top-1 305/317, false-strong-match rate 11/274, interval [0.0226, 0.0704], escalation 0.1703 |
+
+"Retired from selection" was never permission to make a split
+unreproducible. This document already requires that both retired splits
+"remain generated-on-demand and reproducible", and the held-out hash is
+the evidence of a failure that stands permanently. Versioning the
+vocabulary is what lets the new round carry different data while leaving
+every one of those values verifiable.
+
+**`vocabulary-v2` replaces locators rather than adding them.** Each
+partition must supply **exactly** the names the dataset needs, and the
+arithmetic is tight: 5 actions × 10 elements × 12 locators = 600 = 30
+projects × 20 activities. Adding four locators per partition would make
+800 and break that invariant. The out-of-lexicon schemes therefore
+**replace** the locators whose kinds the frozen lexicon excludes:
+
+| Partition | In lexicon, 8 | Out of lexicon, 4 | Replaced |
+|---|---|---|---|
+**A**, development | `bay` with ordinals, `grid` with NATO | **chainage** | `level one` to `level four` |
+**B**, held-out | `zone` with compass, `block` with colours | **room numbering**, **drawing references** | `wing upper`, `wing lower`, `core central`, `core service` |
+
+**The 8-in-lexicon / 4-out-of-lexicon balance per partition is therefore
+unchanged**, and the figure recorded in the lexicon audit stands. An
+earlier reading of this change expected the balance to become 8 and 8;
+the name-supply invariant rules that out, and replacement is the better
+outcome in any case.
+
+**The replacement is a stronger test than what it replaces.** Under
+`vocabulary-v1` the out-of-lexicon locators of partition A carried a kind
+the lexicon does not know but **values it does** — `level one` shares the
+ordinal family with `bay one` — so an unrecognized *value* token was never
+exercised there. Chainage, room numbers and drawing references are unknown
+to the frozen lexicon in both their kinds and their values, so the rule's
+abstention is measured against a scheme it can read no part of.
+
+**New split identities.** The round uses two new splits, carrying
+`vocabulary-v2`, partition A for development and partition B for held-out,
+under the seeds **D** and **H**. **No seed is recorded for either until
+commit B2**, and generation must refuse a split whose seed is not
+recorded, with an error naming B2 rather than a default. That refusal is
+what keeps step 3's implementation from being able to generate anything.
+
+**The leakage assertions bind the new splits as they bound the old**, all
+four of them: no shared project, no shared normalized activity name, no
+shared normalized project identifier, and no locator value shared under
+the same locator kind. Under `vocabulary-v2` the two partitions share no
+locator **kind** at all, so the fourth assertion holds trivially — and it
+is still asserted at generation rather than inferred from that fact, for
+the same reason the other three are.
+
 #### Protocol
 
 **Superseded for any future round by "Revised protocol" below.** The steps
