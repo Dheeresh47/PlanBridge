@@ -21,7 +21,11 @@ from uuid import UUID
 from rapidfuzz import fuzz
 from sklearn.feature_extraction.text import TfidfVectorizer
 
+from app.locator import LocatorVerdict, locator_verdict
+from app.locator_lexicon import LocatorRegistry
 from app.matching_config import (
+    MATCHER_CONFIGS,
+    MATCHER_LOCATOR_REGISTRIES,
     SCORE_DECIMALS,
     MatcherConfig,
     current_matcher_config,
@@ -83,6 +87,11 @@ class ScoringResult:
     #: textless event in an empty project from one in a populated project:
     #: both leave `scored` empty, and only the former is `no_candidates`.
     eligible_count: int
+    #: The locator verdict for the **leading** candidate, where the rule was
+    #: consulted. `None` means it was not consulted, which is a different
+    #: thing from an abstention: there was no leader to compare, or no
+    #: registry was supplied. Routing reads it; nothing here acts on it.
+    locator: LocatorVerdict | None = None
 
 
 def matching_text(text: str | None) -> str:
@@ -252,6 +261,8 @@ def assemble_result(
     named_activity: CandidateActivity | None,
     identifier_supplied: bool,
     config: MatcherConfig | None = None,
+    statement: str | None = None,
+    registry: LocatorRegistry | None = None,
 ) -> ScoringResult:
     """
     Build a scoring result from already-computed component scores.
@@ -266,8 +277,58 @@ def assemble_result(
     `(external_id, activity_id)`, and `fuzzy_values` and `tfidf_values` are
     positionally aligned with `activities`. An empty `event` means no usable
     text, and the component lists are then ignored.
+
+    `statement` is the event's text **as written**, and `registry` the
+    frozen locator registry. Supplied together, they produce a locator
+    verdict for the leading candidate, computed here because this is the
+    only place where the ranking and both texts are available at once.
+    They are deliberately separate from `event`: the locator rule applies
+    its own normalization, and `event` has already been through the
+    matcher's, which may change under its own matcher version.
+
+    The verdict is evidence carried on the result. It changes no score, no
+    rank and no stored position; only routing acts on it.
     """
     config = config or current_matcher_config()
+
+    if (statement is None) != (registry is None):
+        raise ValueError(
+            "A locator verdict needs both the statement text and the "
+            "registry. Supplying one without the other would silently "
+            "skip the rule."
+        )
+
+    # The locator rule is a property of the matcher version, not of the
+    # caller's mood. A version that declares a registry must be given that
+    # exact registry, and a registered version that declares none must not
+    # be given one: either slip would make a stored ranking unexplainable
+    # under the version it names. Grid candidates are unregistered versions
+    # and may be handed a registry freely, which is how the search
+    # evaluates the rule before any configuration is frozen.
+    declared = MATCHER_LOCATOR_REGISTRIES.get(config.version)
+
+    if declared is not None:
+        if registry is None:
+            raise ValueError(
+                f"Matcher version {config.version!r} reads locator registry "
+                f"{declared[0]!r}, so assembly needs that registry. Running "
+                "it without one would silently skip the locator rule."
+            )
+
+        if (registry.version, registry.fingerprint) != declared:
+            raise ValueError(
+                f"Matcher version {config.version!r} was defined against "
+                f"locator registry {declared[0]!r} with fingerprint "
+                f"{declared[1]}; got {registry.version!r} with "
+                f"{registry.fingerprint}."
+            )
+    elif registry is not None and config.version in MATCHER_CONFIGS:
+        raise ValueError(
+            f"Matcher version {config.version!r} declares no locator "
+            "registry, so it must not be given one. Applying the rule "
+            "under a version that does not record it would make its "
+            "stored rankings unexplainable."
+        )
 
     identifier_found = named_activity is not None
 
@@ -414,6 +475,18 @@ def assemble_result(
     else:
         state = IDENTIFIER_CONFLICT
 
+    # Consulted for the leading candidate whenever one exists, not only
+    # where the event would otherwise be a strong claim. Routing keeps the
+    # reason even when a higher-precedence outcome outranks it, which it
+    # could not do if the verdict were computed only for would-be strong
+    # events. The evaluation reports its three figures over the narrower
+    # population.
+    verdict = (
+        locator_verdict(statement, scored[0].activity.name, registry)
+        if registry is not None
+        else None
+    )
+
     return ScoringResult(
         scored=scored,
         stored=stored,
@@ -423,4 +496,5 @@ def assemble_result(
         text_usable=True,
         matching_text=event,
         eligible_count=len(activities),
+        locator=verdict,
     )

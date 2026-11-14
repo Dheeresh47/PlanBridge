@@ -26,6 +26,7 @@ from types import MappingProxyType
 from typing import Mapping
 from uuid import UUID
 
+from app.locator_lexicon import LocatorRegistry
 from app.matching import (
     CandidateActivity,
     ScoringResult,
@@ -75,6 +76,11 @@ class EventEvidence:
 
     event_id: UUID
     project_id: UUID
+    #: The event's text **as written**. Held beside the normalized copy
+    #: because the locator rule applies its own normalization, which the
+    #: contract keeps separate from the matcher's so that it cannot move
+    #: under a matcher version.
+    text: str
     matching_text: str
     text_usable: bool
     reported_activity_id: str | None
@@ -153,6 +159,7 @@ def event_evidence_for(
         return EventEvidence(
             event_id=event_id,
             project_id=project_id,
+            text=text,
             matching_text=normalized,
             text_usable=False,
             reported_activity_id=reported_activity_id,
@@ -178,6 +185,7 @@ def event_evidence_for(
     return EventEvidence(
         event_id=event_id,
         project_id=project_id,
+        text=text,
         matching_text=normalized,
         text_usable=True,
         reported_activity_id=reported_activity_id,
@@ -320,6 +328,7 @@ def result_for(
     cache: EvidenceCache,
     event_id: UUID,
     config: MatcherConfig | None = None,
+    registry: LocatorRegistry | None = None,
 ) -> ScoringResult:
     """
     Assemble one configuration's result from cached evidence.
@@ -327,6 +336,13 @@ def result_for(
     Built fresh every time: the combined score, the ordering, the margin
     and the pruning all depend on the configuration, so none of them is
     cached.
+
+    `registry` is the frozen locator registry, and supplying it is what
+    applies the locator rule. It defaults to None, so a caller that does
+    not pass one gets exactly the behaviour it got before the rule
+    existed — which is what keeps the recorded ungated and first-gated
+    rounds reproducible. The raw statement comes from the cache, not from
+    the normalized copy, because the rule applies its own normalization.
     """
     config = config or current_matcher_config()
     evidence = evidence_for(cache, event_id)
@@ -344,6 +360,8 @@ def result_for(
         named_activity=named_activity,
         identifier_supplied=identifier_supplied,
         config=config,
+        statement=evidence.text if registry is not None else None,
+        registry=registry,
     )
 
 

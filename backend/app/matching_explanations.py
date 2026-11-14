@@ -19,7 +19,7 @@ from app.matching import (
     candidate_document,
 )
 from app.matching_config import MatcherConfig, current_matcher_config
-from app.matching_routing import RoutingDecision
+from app.matching_routing import LOCATOR_CONFLICT, RoutingDecision
 
 
 EVIDENCE_DISCLAIMER = (
@@ -143,6 +143,42 @@ def explain_candidate(
     return " ".join(sentences)
 
 
+def _locator_sentence(result: ScoringResult) -> str:
+    """
+    State the locator disagreement in the terms a reviewer can check.
+
+    Reports which comparison disagreed, never a judgement about the score.
+    The score is not reinterpreted, reduced or doubted: what is withheld is
+    the system's willingness to present one candidate as *the* match when
+    the locator evidence contradicts it.
+    """
+    verdict = result.locator
+
+    if verdict is None or not verdict.conflicted:
+        # Reached only if the reason and the verdict disagree, which would
+        # be a routing defect rather than an explanation one.
+        return (
+            "The statement and the leading candidate disagree on a "
+            "locator."
+        )
+
+    if verdict.kind_conflict:
+        statement_kinds = ", ".join(sorted(verdict.statement.kinds))
+        candidate_kinds = ", ".join(sorted(verdict.candidate.kinds))
+        return (
+            "The statement and the leading candidate name different kinds "
+            f"of location: {statement_kinds} against {candidate_kinds}. "
+            "No strong claim is made, and the score is unchanged."
+        )
+
+    families = ", ".join(verdict.conflicting_families)
+    return (
+        "The statement and the leading candidate disagree on the "
+        f"{families} locator, sharing no value, so no strong claim is "
+        "made. The score is unchanged."
+    )
+
+
 def explain_result(
     result: ScoringResult,
     decision: RoutingDecision,
@@ -201,6 +237,11 @@ def explain_result(
             "The report names an eligible activity, but without usable "
             "text there is no ranking for it to agree or conflict with."
         )
+
+    if decision.has_reason(LOCATOR_CONFLICT):
+        # Says what was withheld and why, without casting doubt on the
+        # score. A locator-blocked event may carry a high one.
+        sentences.append(_locator_sentence(result))
 
     if decision.escalated:
         sentences.append("Routed to human review.")

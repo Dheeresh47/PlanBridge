@@ -15,6 +15,14 @@ No decision anywhere else in the matcher uses `accept_floor` or `margin`;
 the explanation layer prints them as evidence but decides nothing with
 them. An unavailable top score or margin is never coerced to zero: it fails
 every threshold condition instead of comparing as a measured zero.
+
+A locator conflict is the one **blocking reason that is not itself an
+outcome**. It withholds `single_strong_candidate` and makes the existing
+`low_confidence` outcome applicable, adding nothing to the outcome
+vocabulary and changing no precedence. The verdict arrives on the scoring
+result, computed in the assembly path where the ranking and both texts are
+available; this module reads it and stays a pure function of its inputs,
+with the lexicon loaded outside it.
 """
 
 from dataclasses import dataclass
@@ -47,16 +55,32 @@ OUTCOME_PRECEDENCE = (
     SINGLE_STRONG_CANDIDATE,
 )
 
+#: The statement and the leading candidate disagree on a locator. A
+#: **reason, never an outcome**: it is not in the precedence, and it adds
+#: no routing path.
+LOCATOR_CONFLICT = "locator_conflict"
+
 #: Reasons that describe identifier evidence without ever being an outcome.
+#:
+#: This tuple must not grow to hold a locator conflict. It is documented as
+#: identifier evidence, and `route` uses membership in it as a test on the
+#: identifier state, so an unrelated member would be recorded as though an
+#: identifier had been reported.
 INFORMATIONAL_REASONS = (
     IDENTIFIER_ABSENT,
     IDENTIFIER_AGREES,
     IDENTIFIER_MATCHED_WITHOUT_TEXT,
 )
 
+#: Reasons that **block** an outcome without being one themselves. The
+#: third category, needed because a locator conflict is neither an outcome
+#: nor informational: it withholds `single_strong_candidate`.
+BLOCKING_REASONS = (LOCATOR_CONFLICT,)
+
 #: Reporting order for the reason list: outcome conditions in precedence
-#: order, then informational reasons. Fixed so the list is deterministic.
-REASON_ORDER = OUTCOME_PRECEDENCE + INFORMATIONAL_REASONS
+#: order, then blocking reasons, then informational reasons. Fixed so the
+#: list is deterministic.
+REASON_ORDER = OUTCOME_PRECEDENCE + BLOCKING_REASONS + INFORMATIONAL_REASONS
 
 
 class RoutingError(RuntimeError):
@@ -109,6 +133,17 @@ def route(
     if result.identifier_state in INFORMATIONAL_REASONS:
         applicable.add(result.identifier_state)
 
+    # Recorded whenever the rule found a conflict, so the reason survives
+    # even where a higher-precedence outcome outranks it. Recording it is
+    # not the same as acting on it: only the strong-candidate branch below
+    # lets it change an outcome.
+    locator_conflicted = (
+        result.locator is not None and result.locator.conflicted
+    )
+
+    if locator_conflicted:
+        applicable.add(LOCATOR_CONFLICT)
+
     scored_leader = result.top_score is not None and result.margin is not None
 
     if scored_leader:
@@ -124,7 +159,23 @@ def route(
                 IDENTIFIER_NOT_FOUND,
             }
 
-            if not blocked:
+            if blocked:
+                pass
+            elif locator_conflicted:
+                # The leader cleared the floor and the margin and carries no
+                # identifier blocker, so this event would otherwise be a
+                # strong claim. The locator evidence withholds it and makes
+                # the existing `low_confidence` outcome applicable instead.
+                #
+                # Read here, `low_confidence` means no defensible strong
+                # activity claim can be made — **not** that the similarity
+                # score is low. A blocked event may carry a high score; the
+                # score is not reinterpreted, reduced or doubted. The
+                # `locator_conflict` reason is what distinguishes this case
+                # from the ordinary score-based one, so a consumer needing
+                # the score-based meaning alone must read the reason list.
+                applicable.add(LOW_CONFIDENCE)
+            else:
                 applicable.add(SINGLE_STRONG_CANDIDATE)
 
     outcome = next(

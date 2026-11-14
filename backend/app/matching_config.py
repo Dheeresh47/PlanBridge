@@ -17,6 +17,11 @@ from dataclasses import dataclass, fields
 from types import MappingProxyType
 from typing import Mapping
 
+from app.locator_lexicon import (
+    LOCATOR_REGISTRY_FINGERPRINT,
+    LOCATOR_REGISTRY_VERSION,
+)
+
 
 #: Scores are stored as Numeric(6, 5), so they are rounded to five decimal
 #: places before ranking. Ranking a value more precise than the one stored
@@ -176,13 +181,82 @@ _MATCHER_CONFIG_2 = MatcherConfig(
 )
 
 
+MATCHER_VERSION_3 = "planbridge-matcher-3"
+
+_MATCHER_CONFIG_3 = MatcherConfig(
+    version=MATCHER_VERSION_3,
+    # The locator-agreement rule, under the frozen locator registry
+    # `locator-lexicon-v1`. See MATCHER_LOCATOR_REGISTRIES below.
+    #
+    # Its thresholds are **provisional**, deliberately the same as version
+    # 1's: the rule is a behavioural change, not a parameter choice, and
+    # the re-centred gated search re-derives the four searched dimensions.
+    # A configuration that search selects is frozen as its own later
+    # version; this one is not a candidate and must not be described as
+    # selected.
+    #
+    # What differs from version 1 is what the matcher may *claim*: a
+    # statement that conflicts with the leading candidate on a locator no
+    # longer yields `single_strong_candidate`. No score, rank, stored
+    # position or threshold changes.
+    fuzzy_weight=0.50,
+    tfidf_weight=0.50,
+    candidate_floor=0.15,
+    accept_floor=0.55,
+    margin=0.10,
+    stored_candidates=5,
+    preprocessing=PREPROCESSING_V1,
+    rapidfuzz_version="3.14.6",
+    scikit_learn_version="1.9.1",
+    provisional=True,
+)
+
+
 #: Append-only. Never edit an entry; add a new version instead.
 MATCHER_CONFIGS: Mapping[str, MatcherConfig] = MappingProxyType(
     {
         MATCHER_VERSION_1: _MATCHER_CONFIG_1,
         MATCHER_VERSION_2: _MATCHER_CONFIG_2,
+        MATCHER_VERSION_3: _MATCHER_CONFIG_3,
     }
 )
+
+#: The locator registry a matcher version reads, where it reads one, as
+#: (registry version, combined fingerprint). Append-only, like the
+#: configuration registry itself.
+#:
+#: Kept **beside** `MatcherConfig` rather than inside it, deliberately.
+#: `config_fingerprint` digests every field of the dataclass, so adding one
+#: would change the fingerprint of every historical entry — including
+#: `planbridge-matcher-2`, whose fingerprint is pinned by three test
+#: modules and names the configuration the recorded held-out failure ran
+#: under. A version absent from this mapping reads no locator registry and
+#: applies no locator rule, which is what keeps versions 1 and 2, and the
+#: results recorded under them, exactly as they were.
+MATCHER_LOCATOR_REGISTRIES: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        MATCHER_VERSION_3: (
+            LOCATOR_REGISTRY_VERSION,
+            LOCATOR_REGISTRY_FINGERPRINT,
+        ),
+    }
+)
+
+
+def locator_registry_for(version: str) -> tuple[str, str] | None:
+    """
+    The locator registry a matcher version was defined against, or None.
+
+    None means the version applies no locator rule. An unknown version is
+    an error, on the same terms as `get_matcher_config`: silently treating
+    it as rule-free would make a stored ranking unexplainable.
+    """
+    if version not in MATCHER_CONFIGS:
+        raise UnknownMatcherVersion(
+            f"No matcher configuration is registered for {version!r}."
+        )
+
+    return MATCHER_LOCATOR_REGISTRIES.get(version)
 
 #: Still version 1. Freezing a selected configuration records it; making
 #: it the default is a separate decision, because it changes what every
