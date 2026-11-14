@@ -1285,15 +1285,119 @@ reachable: `bay one` against `zone one` shares a value under *different*
 kinds, which the contract permits and which leaks nothing the rule reads.
 Comparing the locator strings is exactly the requirement.
 
-#### What step 3 still owes
+#### 3d — the ICC and design-effect estimator
 
-3d, a project identifier on `EventObservation` and the ICC and
-design-effect estimator with its m₀ correction; 3e, the project-level
-cluster bootstrap with its registered parameters; 3f, the 600-cell gated
-grid, G1 to G5 with G3 read from the Wilson upper bound and the >1.5
-safeguard, P1 to P6 with P4 reversed, the three locator figures with their
-partition assertion, the mechanism decomposition, the sensitivity re-cut
-and the NumPy version record.
+**Committed `1b51a3a`.** No contract change: the contract already states
+both formulas, the degenerate cases and the 1.5 trigger.
+
+`backend/evaluation/clustering.py` is the single authoritative estimator —
+MSB, MSW, the m₀ unequal-size correction, the correlation truncated at
+zero, and the design effect. The design effect is deliberately **not**
+computed from a plain mean cluster size, which overstates the effective
+size when claim counts per project differ, as they do from 6 to 18 here.
+`EventObservation` gains a required `project_id`, so no claim can land in
+no cluster, and `strong_claim_clusters` in `metrics.py` bridges
+observations to per-project tallies.
+
+**Unavailable is never zero.** Four degenerate states — fewer than two
+clusters with claims, one claim per cluster, no claims at all, and no
+variation of either kind — each report their own reason with no estimate,
+and `exceeds_trigger` returns `None` rather than `False`. The contract is
+exact that the trigger's inability to fire must be reported explicitly
+rather than read as "below 1.5", and a caller confusing the two would
+silently skip the safeguard.
+
+**A trap it caught.** The bootstrap resamples the split's **full project
+count**, but the observations reveal only 24 of the 30: a project whose
+every report the gate held contributes no observation at all, which is the
+six projects with no external identifier. `strong_claim_clusters`
+therefore accepts the split's project list, and tests pin both that it
+widens the universe from 24 to 30 and that it leaves the estimate
+untouched.
+
+**Validated against recorded facts, not its own output.** Over the gated
+development split: 274 claims with 11 false, matching the recorded
+`11/274`; claims per project 6 to 18, matching the contract; 24 clusters
+among 30 projects, matching the design review. m₀ is 11.3904, the
+correlation zero after truncation, the design effect exactly 1.0000. That
+is the recomputation the contract called for when it recorded that the
+previously quoted 0.0031 and 1.00–1.03 used a simplified within-cluster
+term; the qualitative finding, dispersion rather than clustering, is
+unchanged. The parametrized tests derive their expectations independently
+in exact `Fraction` arithmetic, so module and tests are two derivations.
+
+#### 3e — the project-level cluster bootstrap
+
+**Committed `c22817a`.** No contract change and **no modified file**:
+every parameter was already registered, so this sub-step only added.
+
+`backend/evaluation/bootstrap.py` implements the registered parameters
+exactly: the project as resampling unit drawn with replacement, the
+split's full project count per replicate including claim-free projects,
+the **ratio estimator** rather than a mean of per-project rates, 4000
+replicates, percentiles at 2.5 and 97.5 by `method="linear"`, seed
+`20261109`, `numpy.random.default_rng` with PCG64, the NumPy version
+recorded against the pin, and degenerate replicates discarded with the
+redraw count reported.
+
+**It is a diagnostic, not the criterion.** It is computed every run so the
+decision to compute it can never depend on a result, and it binds only
+where the design effect exceeds 1.5 — a composition this module
+deliberately does not perform, because whether the safeguard binds belongs
+to the eligibility logic in 3f.
+
+**Validated against the design review's recorded table** at four accept
+floors: every point estimate, every Wilson interval and every claim count
+matches **exactly**, and the bootstrap bounds agree to within 0.0007, the
+residual being that the review predates the registered seed and percentile
+estimator. The qualitative finding is reproduced exactly — the bootstrap
+is **narrower** than Wilson at every floor, which is why Wilson remains
+the criterion.
+
+Two checks worth keeping: `default_rng(seed)` and `Generator(PCG64(seed))`
+produce identical streams in NumPy 2.5.4, since both route the integer
+through a `SeedSequence`, so the contract naming the former creates no
+divergence from the generator's own seeding; and `method="linear"` equals
+the current default, which is exactly why the contract pins it. A test
+asserts the module's `PINNED_NUMPY_VERSION` equals the pin in
+`requirements.txt`, so the two cannot drift while the contract
+disqualifies runs on any other version.
+
+**Two documented limitations are pinned by tests** rather than left to be
+rediscovered: the lower bound reaches exactly zero at low error counts,
+and below roughly thirty clusters the percentiles stop responding to the
+data at all — which is the mechanism behind the contract's warning about
+this regime, and this project has 24 clusters.
+
+#### What step 3 still owes — 3f only
+
+3f is the largest sub-step and the only one that changes what the
+evaluation **concludes**:
+
+- gated-specific grid constants, **600 cells**, and a gated selection key
+  with **P4 reversed** — kept separate from the ungated constants so the
+  recorded 420-cell round stays reproducible, which was decision 3;
+- **G1 to G5**, with G3 read from the Wilson **upper bound** and the
+  safeguard taking the **larger** of the two bounds where the design
+  effect exceeds 1.5, composing 3d and 3e;
+- the three locator figures — abstention, conflict and true-claim
+  sacrifice — with the assertion that they partition the evaluated
+  population exactly;
+- the mechanism decomposition of false claims;
+- the **sensitivity re-cut** at 5, 10 and 20 per cent, with ordinary
+  Wilson intervals and **no** safeguard, per the Variant A scope;
+- the NumPy version record, and eligibility that disqualifies a
+  non-reproducible run;
+- and **switching the rule on**: passing the registry at the gated call
+  site, the line that makes every figure above measure the
+  locator-bearing matcher.
+
+**One thing to know before starting it.** 3d measured the design effect at
+exactly 1.0000 on the development split, so the safeguard will be reported
+and will **never bind** on current data. Its binding path therefore needs
+constructed tests rather than dataset evidence, which is the same
+situation as the single-character alias and should be recorded the same
+way.
 
 ---
 
@@ -1594,19 +1698,17 @@ benchmark.
 24. ~~Open: how the 5, 10 and 20 per cent sensitivity scenarios are
     computed.~~ **Resolved 2026-11-13** as an exact re-cut of the one
     generated split; see section 2.14, conflict 2.
-25. **Step 3 owes work that does not exist yet.** Sub-steps 3a to 3c are
-    committed; see section 2.16. Still absent from `backend/app` and
-    `backend/evaluation`: any cluster bootstrap, ICC or design-effect
-    estimator; a project identifier on `EventObservation`, which the
-    clustering estimator and the bootstrap need to group and resample by;
-    a NumPy version record on a run, which "Version enforcement"
-    requires; the fourth leakage check for locator values; the three
-    locator figures; out-of-lexicon locator schemes in the generator,
-    whose `QUALIFIERS` currently coincide entirely with the proposed
-    lexicon; the 600-cell grid, whose `ACCEPT_FLOORS` still holds seven
-    values; G3 read from the Wilson upper bound, where `rejections_for`
-    still tests the point estimate; and P4 reversed, where
-    `selection_key` still sorts the accept floor ascending.
+25. **Step 3 owes only 3f.** Sub-steps 3a to 3e are committed; see
+    section 2.16. Still absent, and all of it 3f's: the 600-cell gated
+    grid, since `ACCEPT_FLOORS` holds the ungated seven and must keep
+    them; G3 read from the Wilson upper bound, where `rejections_for`
+    still tests the point estimate; P4 reversed, where `selection_key`
+    still sorts the accept floor ascending; the safeguard composing the
+    Wilson and cluster bounds; the three locator figures; the mechanism
+    decomposition; the sensitivity re-cut; a NumPy version record on a
+    run, which "Version enforcement" requires; and the registry actually
+    being passed at the gated call site, without which none of the above
+    measures the locator rule at all.
 26. ~~The locator rule needs two code changes before it is
     implementable.~~ **Both done in 3b**, `82ef2bb`: `locator_conflict`
     sits in a third reason category so it can be recorded, and the verdict
@@ -1632,11 +1734,11 @@ benchmark.
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `727be14`
-  — *docs: adopt the Phase A amendment and defer the B1 pre-registration*.
-  Its parent is `e1be0b4`, the 2026-11-09 amendment.
+- **Branch:** `main`. **Latest commit:** `c22817a`
+  — *feat: add the project-level cluster bootstrap*, the end of Phase C
+  sub-step 3e.
 - **Working tree: NOT clean.** See "Uncommitted work" immediately below.
-- **`origin/main` is at `196ec81`; `main` is 20 commits ahead and
+- **`origin/main` is at `196ec81`; `main` is 30 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
   Nothing has ever been pushed from this run of work, by choice.
 - These figures were verified at the time of writing. A session that needs
@@ -1644,26 +1746,22 @@ benchmark.
 
 ### Uncommitted work — read this before coding
 
-**Phase C steps 1 and 2 and sub-steps 3a to 3c are committed**; see
-sections 2.14 to 2.16. What is uncommitted is the step 3c code and this
-record of it.
+**Phase C steps 1 and 2 and sub-steps 3a to 3e are all committed**; see
+sections 2.14 to 2.16. The working tree is clean apart from this file, if
+this record is itself uncommitted, and the three untracked
+investigations.
 
 ```
- M backend/evaluation/held_out.py
- M backend/evaluation/synthetic_dataset.py
- M docs/current-progress.md     (this file)
-?? backend/tests/test_vocabulary.py
+ M docs/current-progress.md     (this file, if uncommitted)
 ?? docs/matcher-design-resolution.md
 ?? docs/matcher-design-review.md
 ?? docs/origin-blind-spot-investigation.md
 ```
 
-- **The step 3c code** adds the versioned vocabulary registry, the two
-  seedless split identities and the fourth leakage check. Its contract
-  amendment is already committed as `788e8bb`.
-- **Step 3 is not finished.** Sub-steps 3d to 3f are not started, and the
+- **Step 3 is not finished.** Sub-step **3f** is not started, and the
   locator rule is **not switched on in the evaluation**: both searches
-  still call `result_for` without a registry.
+  still call `result_for` without a registry, which is why the recorded
+  ungated and first-gated rounds keep reproducing.
 - **The frozen lexicon must not be edited.** The registry is append-only;
   a change of any kind is a new version with its own fingerprint. See
   section 2.15 and `backend/config/locator/README.md`.
@@ -1756,24 +1854,28 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS APPROVAL, NOT NEW CODE.** Phase C step 3 is being
-> built in sub-steps; 3a to 3c are done and 3c's code is uncommitted. See
-> sections 2.16 and 5.
+> **THE NEXT ACTION IS PHASE C SUB-STEP 3f**, on its own explicit
+> approval. Sub-steps 3a to 3e are committed, ending at `c22817a`. See
+> section 2.16 for what each did and what 3f owes.
 >
-> **Step 0 — now.** Present the diff of the step 3c files and this
-> record, wait for explicit approval, then commit them. Do **not** draw a
-> seed, generate a dataset, edit the frozen lexicon or `vocabulary-v1`, or
-> begin 3d.
+> **Propose the design before writing any of it**, as every sub-step so
+> far has done, and expect the contract to need no amendment: every
+> threshold, gate, preference, figure and method 3f implements is already
+> registered. If an amendment does turn out to be needed, it goes in its
+> own commit **before** the code, which is this project's practice.
 >
-> **Step 1 — then sub-steps 3d to 3f, each on its own approval.** 3d adds
-> a project identifier to `EventObservation` and the ICC and
-> design-effect estimator; 3e the project-level cluster bootstrap; 3f the
-> 600-cell gated grid, G1 to G5 with G3 on the Wilson upper bound and the
-> >1.5 safeguard, P1 to P6 with P4 reversed, the three locator figures,
-> the mechanism decomposition and the sensitivity re-cut. **3f is also
-> where the rule is switched on in the evaluation**; until then both
-> searches reproduce their recorded rounds. **No dataset is generated in
-> any of them.**
+> **Do not**, in 3f: draw a seed; generate a dataset; edit the frozen
+> lexicon, `vocabulary-v1`, or any registered matcher configuration;
+> mutate the ungated grid constants or `selection_key`, whose recorded
+> 420-cell round must stay reproducible; or touch the Phase B1
+> pre-registration draft.
+>
+> **Then Phase B**, as two separately authorized commits: **B1** commits
+> the finalized seed-selection method and all structural assertions, and
+> that commit **is** the pre-registration; **B2** then executes the draw.
+> The user authorizes B2's execution; the pre-registered
+> `secrets.randbelow` procedure selects **D** and **H**. **Then** Phase C
+> steps 4 to 8.
 >
 > **Step 2 — then Phase B**, as two separately authorized commits: **B1
 > commits the finalized method and all structural assertions, and that
