@@ -70,6 +70,7 @@ from evaluation.synthetic_dataset import (
     SyntheticDataset,
     matching_text,
     validate_dataset,
+    vocabulary_for,
 )
 
 
@@ -281,6 +282,30 @@ def _criteria_for(
     return tuple(results)
 
 
+def locator_pairs(dataset: SyntheticDataset) -> frozenset[tuple[str, str]]:
+    """
+    The (kind, value) locator pairs that actually occur in a split.
+
+    Read from the activity names rather than from the vocabulary, so the
+    check validates the data instead of trusting the declaration that
+    produced it. A name is `action element locator`, so the locator is
+    whichever of the split's own locators the name ends with.
+    """
+    locators = vocabulary_for(dataset.split).locators_for(dataset.partition)
+    found: set[tuple[str, str]] = set()
+
+    for activity in dataset.activities():
+        name = matching_text(activity.name)
+
+        for locator in locators:
+            if name.endswith(matching_text(locator)):
+                kind, *value = locator.split()
+                found.add((kind, " ".join(value)))
+                break
+
+    return frozenset(found)
+
+
 def leakage_checks(
     dataset: SyntheticDataset,
     other: SyntheticDataset,
@@ -288,10 +313,17 @@ def leakage_checks(
     """
     Confirm the two splits share nothing that would leak phrasing.
 
-    The contract requires that no project appears in both splits and that
-    no normalized activity name occurs in both. This is a validation of
-    the data, not an inspection of held-out results: it reads names and
-    identifiers, never a metric.
+    The contract requires that no project appears in both splits, that no
+    normalized activity name occurs in both, that no normalized project
+    identifier does, and that **no locator value is shared under the same
+    locator kind**. This is a validation of the data, not an inspection of
+    held-out results: it reads names and identifiers, never a metric.
+
+    The locator check exists because the locator-agreement rule reads that
+    vocabulary, so a value shared between the splits under one kind would
+    leak the very distinction the rule is measured on. It is asserted here
+    rather than inferred from the vocabulary partition, which is also
+    checked when a vocabulary is registered.
     """
     projects = {project.project_id for project in dataset.projects} & {
         project.project_id for project in other.projects
@@ -308,6 +340,7 @@ def leakage_checks(
         for project in other.projects
         if project.external_id
     }
+    locators = locator_pairs(dataset) & locator_pairs(other)
 
     return (
         CriterionResult(
@@ -324,6 +357,17 @@ def leakage_checks(
             name="no normalized project identifier occurs in both splits",
             passed=not codes,
             detail=f"{len(codes)} shared project identifiers",
+        ),
+        CriterionResult(
+            name=(
+                "no locator value is shared between the splits under the "
+                "same locator kind"
+            ),
+            passed=not locators,
+            detail=(
+                f"{len(locators)} shared locators"
+                + (f": {sorted(locators)}" if locators else "")
+            ),
         ),
     )
 

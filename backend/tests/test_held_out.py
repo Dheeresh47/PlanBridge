@@ -238,14 +238,15 @@ class TestLeakageChecks:
     def test_it_detects_a_shared_split(self):
         development = generate_gated_dataset(GATED_DEVELOPMENT)
 
-        # Compared against itself, everything is shared.
-        failures = [
-            check
-            for check in leakage_checks(development, development)
-            if not check.passed
-        ]
+        # Compared against itself, everything is shared, so every check
+        # must fail. Counted against the number of checks rather than
+        # against a literal, so adding a check cannot leave this passing
+        # while the new one goes unexercised.
+        checks = leakage_checks(development, development)
+        failures = [check for check in checks if not check.passed]
 
-        assert len(failures) == 3
+        assert checks
+        assert len(failures) == len(checks)
 
     def test_an_ungated_split_shares_no_project_identifier(self):
         # The ungated splits carry none at all.

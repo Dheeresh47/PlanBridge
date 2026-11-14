@@ -1127,6 +1127,176 @@ in the loader and asserted by a test that must never regenerate it.
 
 ---
 
+### 2.16 Phase C step 3 — the locator rule, in sub-steps
+
+Step 3 is being built and committed in pieces. Sub-steps **3a to 3c** are
+done; **3d to 3f** are not started. The rule exists and routes correctly,
+but **nothing in the evaluation consults it yet**: both searches still
+call `result_for` without a registry, so the two recorded rounds
+reproduce unchanged.
+
+**Five design decisions were settled before any of it was written.**
+
+| | Decision |
+|---|---|
+1 | The verdict is computed inside `assemble_result` and carried on `ScoringResult`, as a four-state value |
+2 | It is computed whenever a scored leader exists; the three locator figures are reported over the narrower evaluated population |
+3 | The gated round gets its own grid, gates and selection key; the ungated constants stay frozen |
+4 | Locator vocabulary is declared per partition, not split at a midpoint index |
+5 | ~~Accept the balance becoming 8 in-lexicon / 8 out~~ — **reversed by measurement**; see 3c |
+
+#### 3a — extraction and the conflict test
+
+**Committed `bd7b965`**, with its contract amendment at **`1671719`**.
+
+`backend/app/locator.py` is pure: it reads a statement, a candidate name
+and the frozen registry, and returns a verdict. Four states, because
+agreement, abstention and conflict must partition the evaluated
+population for the three figures to sum to it, and a caller that never
+consulted the rule records no verdict at all. It performs no tokenization
+of the matcher's kind, no ranking and no routing.
+
+**A defect was found by measuring, and the contract was amended for it.**
+Under a symmetric edit distance, two of the generator's ten actions
+resolved to frozen values: `pour` to the ordinal `four` and `test` to the
+compass `west`, all four characters. Roughly a fifth of generated text
+therefore carried a spurious locator value, which made comparisons
+intersect that should have been disjoint:
+
+| Statement | Candidate | Symmetric | Asymmetric |
+|---|---|---|---|
+`pour handrail bay one` | `install handrail bay four` | agreement | **conflict** |
+
+The amendment makes the edit-distance step **asymmetric**: a near-miss
+resolves only where the canonical term is strictly longer than the token.
+It only removes resolutions, so it can turn a missed conflict into a
+caught one but never the reverse. Its cost is that an equal-length
+substitution typo now abstains; the generator's typo transformation
+deletes a character and its abbreviation truncates, so every variant
+either produces is shorter and still resolves. A stop list, a longer
+minimum token, and a kind-to-family restriction were all refused as
+prohibited or destructive.
+
+**One correction to the first draft**, recorded because it was mine: it
+abstained where the kind sets intersect but the sides name values from no
+common family, which invented an abstention case the contract's tables do
+not list. The contract's test is conflict if and only if some comparison
+both sides make is disjoint, so that case is agreement.
+
+A test reads the generator's vocabulary directly and asserts no
+non-locator token resolves, so adding a word there cannot reintroduce the
+collision unnoticed.
+
+#### 3b — the verdict reaches routing
+
+**Committed `82ef2bb`.** No contract change: the routing resolution and
+the new-matcher-version requirement were already recorded.
+
+`locator_conflict` is the first **blocking reason that is not itself an
+outcome**, in a third category beside the outcome precedence and the
+informational reasons. It is **not** appended to `INFORMATIONAL_REASONS`:
+that tuple is documented as identifier evidence and the router tests
+membership in it against the identifier state.
+
+Where the leader has cleared the accept floor and the margin and carries
+no identifier blocker, a conflict withholds `single_strong_candidate` and
+makes the existing `low_confidence` outcome applicable. Read there,
+`low_confidence` means **no defensible strong claim can be made, not that
+the score is low** — a blocked event may score 1.0 — and the reason is
+what distinguishes the two situations the overloaded outcome now carries.
+The reason is recorded whenever the rule conflicts, so it survives where
+an identifier outcome outranks it; only the would-be-strong branch adds
+`low_confidence`, so an ambiguous event keeps its outcome.
+
+**A hazard that shaped the design.** The lexicon a matcher version reads
+is recorded in `MATCHER_LOCATOR_REGISTRIES`, **beside** `MatcherConfig`
+rather than inside it. `config_fingerprint` digests every field, so a new
+field would have changed every historical fingerprint — including
+`3531abb9…`, which three test modules pin and which names the
+configuration the recorded held-out failure ran under. Verified after the
+change: matcher-1 and matcher-2 fingerprints are unmoved.
+
+`planbridge-matcher-3` registers the rule's behaviour with provisional
+thresholds; the re-centred search re-derives the searched dimensions. A
+guard makes the rule a property of the version rather than the caller: a
+version declaring a registry refuses to assemble without it or with a
+different one, and a registered version declaring none refuses to be given
+one, so versions 1 and 2 can never apply the rule.
+
+#### 3c — the generator vocabulary is versioned
+
+**Contract committed `788e8bb`.** The code is described in section 5 if it
+is still uncommitted.
+
+**Why versioning, rather than simply adding the schemes.** Activity names
+are `action element locator`, so changing the locator vocabulary changes
+every name and every event text — and with them the held-out dataset hash
+`fa600e4d…` from the one authorized run, the development hash
+`f17dc78f…`, and the recorded figures of 405 admitted events, top-1
+305/317, false-strong-match rate 11/274 with interval [0.0226, 0.0704]
+and escalation 0.1703. Retiring a split from *selection* was never
+permission to make it unreproducible, and this contract requires both
+retired splits to stay reproducible.
+
+So `vocabulary-v1` is frozen and never edited, `vocabulary-v2` carries the
+schemes, and a split's identity names its vocabulary beside its seed and
+its partition. Version 1's locators are written out as data and a test
+pins them to the old midpoint split, so the vocabulary cannot move even if
+`partition_of` changes.
+
+**Replacement, not addition — which reversed decision 5.** Each partition
+must supply exactly the names the dataset needs, and the arithmetic is
+tight: 5 actions × 10 elements × 12 locators = 600 = 30 projects × 20
+activities. Four more per partition would make 800. So the out-of-lexicon
+schemes replace the locators whose kinds the lexicon already excludes:
+
+| Partition | In lexicon, 8 | Out of lexicon, 4 | Replaced |
+|---|---|---|---|
+A, development | `bay` with ordinals, `grid` with NATO | **chainage** | `level one` to `level four` |
+B, held-out | `zone` with compass, `block` with colours | **room**, **drawing** | `wing`, `core` |
+
+The **8/4 balance is therefore unchanged**, so the figure in the lexicon
+audit stands and needed no amendment. The replacement is also a stronger
+test than what it replaces: partition A's version 1 out-of-lexicon
+locators carried a kind the lexicon does not know but an ordinal value it
+does, so an unrecognized *value* token was never exercised.
+
+**The new splits exist but cannot be generated.** `locator_development`
+and `locator_held_out` are declared with their partitions and
+`vocabulary-v2`, and are deliberately **absent from `SPLIT_SEEDS`**:
+their seeds are **D** and **H**, which commit B2 draws. Generation
+refuses them with an error naming B2 rather than defaulting a seed, and
+that refusal is what keeps step 3's code from being able to generate
+anything. An unknown split still reports as unknown, so the two cases
+cannot be confused.
+
+**The fourth leakage check** is implemented: no locator value shared
+between the splits under the same locator kind. It reads the locators that
+actually occur in the activity names rather than trusting the vocabulary
+that produced them, and a test proves it can fail by comparing a split
+with itself.
+
+**A validation of mine was removed as wrong.** A first draft refused a
+vocabulary whose partitions shared both kinds and values. That check was
+unreachable where it would have been right — a (kind, value) pair
+determines the locator string, so sharing a pair means sharing the string,
+which the stricter check above already refuses — and wrong where it was
+reachable: `bay one` against `zone one` shares a value under *different*
+kinds, which the contract permits and which leaks nothing the rule reads.
+Comparing the locator strings is exactly the requirement.
+
+#### What step 3 still owes
+
+3d, a project identifier on `EventObservation` and the ICC and
+design-effect estimator with its m₀ correction; 3e, the project-level
+cluster bootstrap with its registered parameters; 3f, the 600-cell gated
+grid, G1 to G5 with G3 read from the Wilson upper bound and the >1.5
+safeguard, P1 to P6 with P4 reversed, the three locator figures with their
+partition assertion, the mechanism decomposition, the sensitivity re-cut
+and the NumPy version record.
+
+---
+
 ## 3. Environment and configuration
 
 ### Setup
@@ -1424,10 +1594,9 @@ benchmark.
 24. ~~Open: how the 5, 10 and 20 per cent sensitivity scenarios are
     computed.~~ **Resolved 2026-11-13** as an exact re-cut of the one
     generated split; see section 2.14, conflict 2.
-25. **Step 3 owes work that does not exist yet.** Verified absent from
-    `backend/app` and `backend/evaluation` at `b0988f7`: any locator
-    **extraction** module — the lexicon module now exists, the extractor
-    does not; any cluster bootstrap, ICC or design-effect
+25. **Step 3 owes work that does not exist yet.** Sub-steps 3a to 3c are
+    committed; see section 2.16. Still absent from `backend/app` and
+    `backend/evaluation`: any cluster bootstrap, ICC or design-effect
     estimator; a project identifier on `EventObservation`, which the
     clustering estimator and the bootstrap need to group and resample by;
     a NumPy version record on a run, which "Version enforcement"
@@ -1438,14 +1607,11 @@ benchmark.
     values; G3 read from the Wilson upper bound, where `rejections_for`
     still tests the point estimate; and P4 reversed, where
     `selection_key` still sorts the accept floor ascending.
-26. **The locator rule needs two code changes before it is
-    implementable**, both specified in the contract and neither written:
-    `locator_conflict` cannot currently be recorded, because reasons are
-    built from `REASON_ORDER` and a reason in neither the outcome
-    precedence nor `INFORMATIONAL_REASONS` is silently dropped; and the
-    locator verdict cannot reach `route`, which takes only a scoring
-    result and a configuration. Verified: `'locator_conflict' in
-    REASON_ORDER` is `False`.
+26. ~~The locator rule needs two code changes before it is
+    implementable.~~ **Both done in 3b**, `82ef2bb`: `locator_conflict`
+    sits in a third reason category so it can be recorded, and the verdict
+    reaches `route` on the scoring result. `'locator_conflict' in
+    REASON_ORDER` is now `True`.
 27. **The locator lexicon is frozen but its vocabulary is not
     independently evidenced.** Every canonical term also appears in the
     generator's `QUALIFIERS`, and this project has no production corpus,
@@ -1478,22 +1644,32 @@ benchmark.
 
 ### Uncommitted work — read this before coding
 
-Only this file is modified. **Phase C steps 1 and 2 are both committed**,
-as `da0edc1` and `b0988f7`; what is uncommitted is this record of them.
+**Phase C steps 1 and 2 and sub-steps 3a to 3c are committed**; see
+sections 2.14 to 2.16. What is uncommitted is the step 3c code and this
+record of it.
 
 ```
+ M backend/evaluation/held_out.py
+ M backend/evaluation/synthetic_dataset.py
  M docs/current-progress.md     (this file)
+?? backend/tests/test_vocabulary.py
 ?? docs/matcher-design-resolution.md
 ?? docs/matcher-design-review.md
 ?? docs/origin-blind-spot-investigation.md
 ```
 
-- **The locator-agreement rule is not implemented.** Step 3 needs its own
-  approval. No matcher, routing, generator or evaluation file has been
-  touched: the step 2 commit adds files and modifies none.
+- **The step 3c code** adds the versioned vocabulary registry, the two
+  seedless split identities and the fourth leakage check. Its contract
+  amendment is already committed as `788e8bb`.
+- **Step 3 is not finished.** Sub-steps 3d to 3f are not started, and the
+  locator rule is **not switched on in the evaluation**: both searches
+  still call `result_for` without a registry.
 - **The frozen lexicon must not be edited.** The registry is append-only;
   a change of any kind is a new version with its own fingerprint. See
   section 2.15 and `backend/config/locator/README.md`.
+- **`vocabulary-v1` must not be edited either**, for the same reason: the
+  recorded dataset hashes and development figures reproduce only under it.
+  See section 2.16.
 - **The Phase B1 pre-registration draft is untouched**, and remains
   approved draft wording that becomes the pre-registration only at commit
   **B1**, after Phase C steps 1 to 3. **No draw may occur until B1
@@ -1580,22 +1756,24 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS APPROVAL, NOT CODE.** Phase C steps 1 and 2 are
-> committed, as `da0edc1` and `b0988f7`. What is uncommitted is this
-> file's record of them, described in section 5. Step 3 may not begin
-> until it is authorized separately.
+> **THE NEXT ACTION IS APPROVAL, NOT NEW CODE.** Phase C step 3 is being
+> built in sub-steps; 3a to 3c are done and 3c's code is uncommitted. See
+> sections 2.16 and 5.
 >
-> **Step 0 — now.** Present the diff of `docs/current-progress.md`, wait
-> for explicit approval, then commit **only that file** with a
-> documentation-only message. Do **not** draw a seed, generate a dataset,
-> edit the frozen lexicon, touch the matcher, or begin step 3.
+> **Step 0 — now.** Present the diff of the step 3c files and this
+> record, wait for explicit approval, then commit them. Do **not** draw a
+> seed, generate a dataset, edit the frozen lexicon or `vocabulary-v1`, or
+> begin 3d.
 >
-> **Step 1 — then Phase C step 3, on its own approval.** Implement the
-> locator-agreement rule and the evaluation changes. Known issue 25 lists
-> what step 3 owes and known issue 26 the two router changes that must
-> land with it. The frozen lexicon is an input to that work and is **not**
-> edited by it: it is append-only, and a change of any kind would be a new
-> version with a new fingerprint. **No dataset is generated in step 3.**
+> **Step 1 — then sub-steps 3d to 3f, each on its own approval.** 3d adds
+> a project identifier to `EventObservation` and the ICC and
+> design-effect estimator; 3e the project-level cluster bootstrap; 3f the
+> 600-cell gated grid, G1 to G5 with G3 on the Wilson upper bound and the
+> >1.5 safeguard, P1 to P6 with P4 reversed, the three locator figures,
+> the mechanism decomposition and the sensitivity re-cut. **3f is also
+> where the rule is switched on in the evaluation**; until then both
+> searches reproduce their recorded rounds. **No dataset is generated in
+> any of them.**
 >
 > **Step 2 — then Phase B**, as two separately authorized commits: **B1
 > commits the finalized method and all structural assertions, and that

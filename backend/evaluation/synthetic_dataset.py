@@ -28,6 +28,7 @@ that evaluation validates every routing path is warranted.
 
 from dataclasses import dataclass
 from math import floor
+from types import MappingProxyType
 from typing import Mapping
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -54,6 +55,12 @@ GATED_HELD_OUT = "gated_held_out"
 GATED_DEVELOPMENT_SEED = 20261103
 GATED_HELD_OUT_SEED = 20261104
 
+#: The splits of the round the locator rule governs. Their seeds are **D**
+#: and **H**, which commit B2 draws and records; neither appears in
+#: SPLIT_SEEDS below, so generation refuses them until it does.
+LOCATOR_DEVELOPMENT = "locator_development"
+LOCATOR_HELD_OUT = "locator_held_out"
+
 SPLIT_SEEDS: Mapping[str, int] = {
     DEVELOPMENT: DEVELOPMENT_SEED,
     HELD_OUT: HELD_OUT_SEED,
@@ -66,6 +73,8 @@ SPLIT_PARTITIONS: Mapping[str, str] = {
     HELD_OUT: PARTITION_B,
     GATED_DEVELOPMENT: PARTITION_A,
     GATED_HELD_OUT: PARTITION_B,
+    LOCATOR_DEVELOPMENT: PARTITION_A,
+    LOCATOR_HELD_OUT: PARTITION_B,
 }
 
 #: Namespace for uuid5, so identifiers are reproducible across runs.
@@ -155,6 +164,234 @@ FILLER_PHRASES = (
 
 #: Each normalizes to the empty string under the production normalizer.
 TEXTLESS_TEXTS = ("", "   ", "---", "!!! ???")
+
+
+VOCABULARY_V1 = "vocabulary-v1"
+VOCABULARY_V2 = "vocabulary-v2"
+
+#: Partition A's locators under `vocabulary-v1`, written out rather than
+#: derived. They are exactly the first half of `QUALIFIERS`, which is what
+#: the index split produced, and a test pins them to that derivation. Held
+#: as data so that this vocabulary cannot move if `partition_of` ever
+#: changes: the recorded hashes and figures depend on it.
+_V1_LOCATORS_A = (
+    "bay one", "bay two", "bay three", "bay four",
+    "level one", "level two", "level three", "level four",
+    "grid alpha", "grid bravo", "grid charlie", "grid delta",
+)
+
+#: Partition B's locators under `vocabulary-v1`: the second half.
+_V1_LOCATORS_B = (
+    "zone north", "zone south", "zone east", "zone west",
+    "block red", "block blue", "block green", "block amber",
+    "wing upper", "wing lower", "core central", "core service",
+)
+
+#: Partition A's locators under `vocabulary-v2`. Chainage replaces the
+#: `level` locators of version 1: the frozen lexicon knows neither the kind
+#: nor the values, where `level one` carried a kind it does not know but an
+#: ordinal value it does, so an unrecognized value token was never
+#: exercised there.
+_V2_LOCATORS_A = (
+    "bay one", "bay two", "bay three", "bay four",
+    "grid alpha", "grid bravo", "grid charlie", "grid delta",
+    "chainage 1200", "chainage 1400", "chainage 1600", "chainage 1800",
+)
+
+#: Partition B's locators under `vocabulary-v2`. Room numbering and drawing
+#: references replace `wing` and `core`.
+_V2_LOCATORS_B = (
+    "zone north", "zone south", "zone east", "zone west",
+    "block red", "block blue", "block green", "block amber",
+    "room 101", "room 102",
+    "drawing a101", "drawing a102",
+)
+
+
+class VocabularyError(ValueError):
+    """Raised for a vocabulary that cannot be used as specified."""
+
+
+@dataclass(frozen=True)
+class Vocabulary:
+    """
+    One versioned generator vocabulary.
+
+    Append-only, like the matcher configuration registry: a registered
+    version is never edited, because the hashes and figures recorded under
+    it would stop reproducing. A change of any kind is a new version.
+
+    Actions, elements and phrases are held whole and split by
+    `partition_of`, exactly as before. **Locators are declared per
+    partition instead.** The index split divided them cleanly on kind
+    boundaries only by an accident of ordering, so inserting a scheme moved
+    the midpoint and silently pulled another kind's locators across. An
+    explicit declaration cannot do that, and the invariants below are
+    asserted rather than inferred from a list's order.
+    """
+
+    version: str
+    actions: tuple[str, ...]
+    elements: tuple[str, ...]
+    locators: Mapping[str, tuple[str, ...]]
+    off_schedule_phrases: tuple[str, ...]
+    filler_phrases: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.version:
+            raise VocabularyError("A vocabulary needs a version.")
+
+        missing = {PARTITION_A, PARTITION_B} - set(self.locators)
+
+        if missing:
+            raise VocabularyError(
+                f"Vocabulary {self.version!r} declares no locators for "
+                f"{sorted(missing)}."
+            )
+
+        for partition, locators in self.locators.items():
+            if not locators:
+                raise VocabularyError(
+                    f"Vocabulary {self.version!r} declares an empty locator "
+                    f"list for partition {partition!r}."
+                )
+
+            if len(set(locators)) != len(locators):
+                raise VocabularyError(
+                    f"Vocabulary {self.version!r} repeats a locator in "
+                    f"partition {partition!r}."
+                )
+
+        # The leakage property the locator rule depends on, asserted here
+        # so a vocabulary cannot be registered without it. The rule reads
+        # this vocabulary, so a value shared between the splits under one
+        # kind would leak the distinction it is measured on.
+        # A locator string is `kind value`, so a (kind, value) pair shared
+        # between the partitions is a shared string. Comparing the strings
+        # is therefore exactly the contract's requirement, no weaker and
+        # no stronger: it refuses a value shared under the **same** kind,
+        # and permits one shared under different kinds, which `bay one`
+        # against `zone one` is and which leaks nothing the rule reads.
+        shared = set(self.locators[PARTITION_A]) & set(
+            self.locators[PARTITION_B]
+        )
+
+        if shared:
+            raise VocabularyError(
+                f"Vocabulary {self.version!r} shares the locators "
+                f"{sorted(shared)} between its partitions, so a value "
+                "would occur in both splits under one kind."
+            )
+
+    def actions_for(self, partition: str) -> tuple[str, ...]:
+        # Resolved on call rather than at construction, because
+        # `partition_of` is defined below this block.
+        return partition_of(self.actions, partition)
+
+    def elements_for(self, partition: str) -> tuple[str, ...]:
+        return partition_of(self.elements, partition)
+
+    def locators_for(self, partition: str) -> tuple[str, ...]:
+        if partition not in self.locators:
+            raise VocabularyError(
+                f"Vocabulary {self.version!r} declares no locators for "
+                f"partition {partition!r}."
+            )
+
+        return self.locators[partition]
+
+    def off_schedule_for(self, partition: str) -> tuple[str, ...]:
+        return partition_of(self.off_schedule_phrases, partition)
+
+    def fillers_for(self, partition: str) -> tuple[str, ...]:
+        return partition_of(self.filler_phrases, partition)
+
+    def name_count(self, partition: str) -> int:
+        """How many distinct activity names this partition can supply."""
+        return (
+            len(self.actions_for(partition))
+            * len(self.elements_for(partition))
+            * len(self.locators_for(partition))
+        )
+
+
+def _vocabulary_v1() -> "Vocabulary":
+    """
+    The vocabulary the four existing splits were generated with.
+
+    Its locators are written out above and are exactly the midpoint split
+    of `QUALIFIERS`, which a test pins, so every dataset it produces is
+    bit-identical to what the index split produced. That is the whole
+    point: the recorded hashes `fa600e4d…` and `f17dc78f…`, and the
+    development figures measured under them, must keep reproducing.
+
+    **Never edit this.** A change here breaks a committed historical
+    record.
+    """
+    return Vocabulary(
+        version=VOCABULARY_V1,
+        actions=ACTIONS,
+        elements=ELEMENTS,
+        locators={
+            PARTITION_A: _V1_LOCATORS_A,
+            PARTITION_B: _V1_LOCATORS_B,
+        },
+        off_schedule_phrases=OFF_SCHEDULE_PHRASES,
+        filler_phrases=FILLER_PHRASES,
+    )
+
+
+def _vocabulary_v2() -> "Vocabulary":
+    """
+    The vocabulary of the round the locator rule governs.
+
+    Identical to version 1 but for the locators, which **replace** rather
+    than add: each partition must supply exactly the names the dataset
+    needs, and 5 actions × 10 elements × 12 locators = 600 is the only
+    arithmetic that works. The out-of-lexicon schemes therefore stand in
+    for the locators whose kinds the frozen lexicon excludes, which leaves
+    the 8-in-lexicon / 4-out-of-lexicon balance per partition unchanged.
+    """
+    return Vocabulary(
+        version=VOCABULARY_V2,
+        actions=ACTIONS,
+        elements=ELEMENTS,
+        locators={
+            PARTITION_A: _V2_LOCATORS_A,
+            PARTITION_B: _V2_LOCATORS_B,
+        },
+        off_schedule_phrases=OFF_SCHEDULE_PHRASES,
+        filler_phrases=FILLER_PHRASES,
+    )
+
+
+#: Append-only. Never edit an entry; register a new version instead.
+VOCABULARIES: Mapping[str, Vocabulary] = MappingProxyType(
+    {
+        VOCABULARY_V1: _vocabulary_v1(),
+        VOCABULARY_V2: _vocabulary_v2(),
+    }
+)
+
+#: Which vocabulary each split is generated with. Part of a split's
+#: identity, beside its seed and its partition, so a dataset cannot be
+#: generated from one round's seed over another round's vocabulary.
+SPLIT_VOCABULARIES: Mapping[str, str] = {
+    DEVELOPMENT: VOCABULARY_V1,
+    HELD_OUT: VOCABULARY_V1,
+    GATED_DEVELOPMENT: VOCABULARY_V1,
+    GATED_HELD_OUT: VOCABULARY_V1,
+    LOCATOR_DEVELOPMENT: VOCABULARY_V2,
+    LOCATOR_HELD_OUT: VOCABULARY_V2,
+}
+
+
+def vocabulary_for(split: str) -> Vocabulary:
+    """The vocabulary a split is generated with."""
+    if split not in SPLIT_VOCABULARIES:
+        raise ValueError(f"Unknown split {split!r}.")
+
+    return VOCABULARIES[SPLIT_VOCABULARIES[split]]
 
 
 class DatasetValidationError(ValueError):
@@ -412,18 +649,30 @@ def generate_dataset(
     dataset cannot be generated from one split's seed over the other's
     vocabulary.
     """
-    if split not in SPLIT_SEEDS:
+    if split not in SPLIT_PARTITIONS:
         raise ValueError(f"Unknown split {split!r}.")
+
+    if split not in SPLIT_SEEDS:
+        # A known split whose seed has not been drawn. Refused rather than
+        # defaulted: the seed is selected and recorded by commit B2, and
+        # generating under a substitute would be exactly the hand-picked
+        # value the pre-registration exists to prevent.
+        raise ValueError(
+            f"No seed is recorded for split {split!r}. Its seed is drawn "
+            "and recorded by commit B2, which has not run. Generation "
+            "cannot default or substitute one."
+        )
 
     seed = SPLIT_SEEDS[split]
     partition = SPLIT_PARTITIONS[split]
+    vocabulary = vocabulary_for(split)
     rng = Generator(PCG64(seed))
 
-    actions = partition_of(ACTIONS, partition)
-    elements = partition_of(ELEMENTS, partition)
-    qualifiers = partition_of(QUALIFIERS, partition)
-    off_schedule = partition_of(OFF_SCHEDULE_PHRASES, partition)
-    fillers = partition_of(FILLER_PHRASES, partition)
+    actions = vocabulary.actions_for(partition)
+    elements = vocabulary.elements_for(partition)
+    qualifiers = vocabulary.locators_for(partition)
+    off_schedule = vocabulary.off_schedule_for(partition)
+    fillers = vocabulary.fillers_for(partition)
 
     names = tuple(
         f"{action} {element} {qualifier}"
