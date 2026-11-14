@@ -337,6 +337,7 @@ def evaluate_configuration(
         observations.append(
             EventObservation(
                 event_id=event.event_id,
+                project_id=event.project_id,
                 positive=event.truth_activity_id is not None,
                 truth_activity_id=event.truth_activity_id,
                 textless=event.textless,

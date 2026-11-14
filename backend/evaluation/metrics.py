@@ -28,6 +28,7 @@ from uuid import UUID
 
 from app.matching import ScoringResult
 from app.matching_routing import SINGLE_STRONG_CANDIDATE, RoutingDecision
+from evaluation.clustering import ClusterCounts, cluster_counts
 
 
 #: Strong-match claims required before the false-strong-match rate is
@@ -99,6 +100,10 @@ class EventObservation:
     """
 
     event_id: UUID
+    #: The project the event belongs to. Required by the clustering
+    #: diagnostic and the cluster bootstrap, which group and resample by
+    #: project: a claim cannot be assigned to a cluster without it.
+    project_id: UUID
     #: True for an event derived from a known activity. Retrieval recall is
     #: undefined for a negative, which is why the distinction is required
     #: rather than inferred from the truth identifier alone.
@@ -259,6 +264,51 @@ class MetricsReport:
     escalation_rate_all_events: Rate
     negative_strong_claim_rate: Rate
     textless_subgroup: SubgroupReport
+
+
+def strong_claim_clusters(
+    observations: Sequence[EventObservation],
+    projects: Sequence[UUID] | None = None,
+) -> tuple[ClusterCounts, ...]:
+    """
+    Per-project strong-claim tallies, for the clustering diagnostic.
+
+    Every project seen among the observations is included, **claim-free
+    projects too**. They contribute no information to the correlation, and
+    `compute_clustering` excludes them from *k* and *N*, but they stay in
+    the bootstrap's resampling universe because a claim-free project is a
+    possible draw.
+
+    **`projects` is the split's full project list, and the bootstrap needs
+    it.** The observations alone cannot supply it: a project whose every
+    report the gate held contributes no observation at all, so it would be
+    invisible here. On the first gated development split that is 6 of the
+    30 projects — those with no external identifier, whose reports are
+    never source-verified. The contract fixes the resampling unit count as
+    "the full project count of the split, including projects with no
+    claims", so a caller computing a bootstrap must pass this. It is
+    optional only because the correlation itself does not depend on it.
+    """
+    claims: dict[UUID, int] = {}
+    false_claims: dict[UUID, int] = {}
+
+    for project_id in projects or ():
+        claims.setdefault(project_id, 0)
+        false_claims.setdefault(project_id, 0)
+
+    for observation in observations:
+        claims.setdefault(observation.project_id, 0)
+        false_claims.setdefault(observation.project_id, 0)
+
+        if not observation.strong_claim:
+            continue
+
+        claims[observation.project_id] += 1
+
+        if not observation.leader_is_truth:
+            false_claims[observation.project_id] += 1
+
+    return cluster_counts(claims, false_claims)
 
 
 def wilson_interval(

@@ -32,6 +32,7 @@ from app.matching_routing import (
     route,
 )
 from evaluation.evidence import development_cache, result_for
+from evaluation.clustering import compute_clustering
 from evaluation.metrics import (
     MIN_STRONG_CLAIMS,
     PRUNING_DEPTH,
@@ -43,6 +44,7 @@ from evaluation.metrics import (
     compute_metrics,
     outcome_distribution,
     reason_distribution,
+    strong_claim_clusters,
     wilson_interval,
 )
 
@@ -50,6 +52,9 @@ CONFIG = current_matcher_config()
 
 TRUTH = UUID(int=1)
 OTHER = UUID(int=2)
+#: The project every hand-built observation belongs to. One project, so
+#: the clustering diagnostic over these observations has a single cluster.
+PROJECT = UUID(int=500)
 
 
 def activity(activity_id):
@@ -128,9 +133,11 @@ def observation(
     reasons=None,
     result=None,
     index=0,
+    project=PROJECT,
 ):
     return EventObservation(
         event_id=UUID(int=1000 + index),
+        project_id=project,
         positive=positive,
         truth_activity_id=truth if positive else None,
         textless=textless,
@@ -181,6 +188,7 @@ class TestEventObservation:
         with pytest.raises(MetricsError):
             EventObservation(
                 event_id=UUID(int=9),
+                project_id=PROJECT,
                 positive=True,
                 truth_activity_id=None,
                 textless=False,
@@ -192,6 +200,7 @@ class TestEventObservation:
         with pytest.raises(MetricsError):
             EventObservation(
                 event_id=UUID(int=9),
+                project_id=PROJECT,
                 positive=False,
                 truth_activity_id=TRUTH,
                 textless=False,
@@ -578,6 +587,7 @@ class TestCountsAndVersion:
     def test_mixed_matcher_versions_are_refused(self):
         other = EventObservation(
             event_id=UUID(int=77),
+            project_id=PROJECT,
             positive=True,
             truth_activity_id=TRUTH,
             textless=False,
@@ -642,6 +652,11 @@ class TestDevelopmentDataset:
             observations.append(
                 EventObservation(
                     event_id=event.event_id,
+                    # The event's own project, not the single-project
+                    # constant: this observation set comes from a real
+                    # dataset, and collapsing it to one project would
+                    # misreport the clustering diagnostic over it.
+                    project_id=event.project_id,
                     positive=event.truth_activity_id is not None,
                     truth_activity_id=event.truth_activity_id,
                     textless=event.textless,
@@ -684,3 +699,170 @@ class TestDevelopmentDataset:
             for item in observations
             if item.decision.outcome == SINGLE_STRONG_CANDIDATE
         )
+
+
+class TestStrongClaimClusters:
+    """
+    The bridge from observations to the clustering diagnostic.
+
+    It decides which claims belong to which cluster, so a mistake here
+    would misreport the design effect without the estimator ever being
+    wrong.
+    """
+
+    def test_it_counts_claims_and_false_claims_per_project(self):
+        first, second = UUID(int=700), UUID(int=701)
+        observations = [
+            # Two claims in the first project, one of them false.
+            observation(index=1, project=first),
+            observation(
+                index=2,
+                project=first,
+                positive=False,
+                truth=None,
+                scored_ids=(OTHER,),
+            ),
+            # One correct claim in the second.
+            observation(index=3, project=second),
+        ]
+
+        clusters = {
+            cluster.project_id: cluster
+            for cluster in strong_claim_clusters(observations)
+        }
+
+        assert clusters[first].claims == 2
+        assert clusters[first].false_claims == 1
+        assert clusters[second].claims == 1
+        assert clusters[second].false_claims == 0
+
+    def test_only_strong_claims_are_counted(self):
+        # An escalated event is not a claim about anything, so it belongs
+        # to no cluster even though its project does.
+        observations = [
+            observation(index=1),
+            observation(index=2, outcome=LOW_CONFIDENCE),
+            observation(index=3, outcome=AMBIGUOUS),
+        ]
+
+        clusters = strong_claim_clusters(observations)
+
+        assert len(clusters) == 1
+        assert clusters[0].claims == 1
+
+    def test_a_project_with_no_claims_is_still_reported(self):
+        # It contributes nothing to the correlation but stays in the
+        # bootstrap's resampling universe.
+        quiet = UUID(int=702)
+        observations = [
+            observation(index=1),
+            observation(index=2, project=quiet, outcome=LOW_CONFIDENCE),
+        ]
+
+        clusters = {
+            cluster.project_id: cluster
+            for cluster in strong_claim_clusters(observations)
+        }
+
+        assert clusters[quiet].claims == 0
+        assert clusters[quiet].false_claims == 0
+
+    def test_a_negative_presented_as_strong_is_a_false_claim(self):
+        # A negative has no true activity, so a strong claim about it is
+        # false by definition. The clustering must agree with the
+        # false-strong-match rate on which claims are false.
+        observations = [
+            observation(
+                index=1, positive=False, truth=None, scored_ids=(OTHER,)
+            )
+        ]
+
+        clusters = strong_claim_clusters(observations)
+
+        assert clusters[0].claims == 1
+        assert clusters[0].false_claims == 1
+
+    def test_it_agrees_with_the_false_strong_match_rate(self):
+        # The two must never disagree about how many claims were false.
+        observations = [
+            observation(index=1),
+            observation(index=2, project=UUID(int=703)),
+            observation(
+                index=3,
+                project=UUID(int=703),
+                positive=False,
+                truth=None,
+                scored_ids=(OTHER,),
+            ),
+        ]
+        report = compute_metrics(observations)
+        clusters = strong_claim_clusters(observations)
+
+        assert sum(cluster.claims for cluster in clusters) == (
+            report.strong_match.rate.denominator
+        )
+        assert sum(cluster.false_claims for cluster in clusters) == (
+            report.strong_match.rate.numerator
+        )
+
+    def test_the_diagnostic_over_one_project_is_unavailable(self):
+        # Every hand-built observation here shares one project, so k = 1
+        # and the correlation is unavailable rather than zero.
+        diagnostic = compute_clustering(
+            strong_claim_clusters([observation(index=1), observation(index=2)])
+        )
+
+        assert diagnostic.clusters == 1
+        assert diagnostic.intraclass_correlation is None
+        assert diagnostic.exceeds_trigger is None
+
+    def test_the_split_project_list_widens_the_resampling_universe(self):
+        # The trap this parameter exists for. A project whose every report
+        # the gate held contributes no observation, so it is invisible to
+        # the tallies — 6 of the 30 projects on the first gated
+        # development split. The bootstrap resamples the full project
+        # count, so a caller computing one must pass the split's list.
+        quiet = [UUID(int=900), UUID(int=901)]
+        observations = [observation(index=1)]
+
+        without = strong_claim_clusters(observations)
+        with_list = strong_claim_clusters(
+            observations, [PROJECT, *quiet]
+        )
+
+        assert len(without) == 1
+        assert len(with_list) == 3
+        assert all(
+            cluster.claims == 0
+            for cluster in with_list
+            if cluster.project_id in quiet
+        )
+
+    def test_the_project_list_does_not_change_the_correlation(self):
+        # Claim-free projects are excluded from k and N either way, so the
+        # estimate is identical; only the resampling universe grows.
+        observations = [
+            observation(index=1),
+            observation(index=2, project=UUID(int=902)),
+            observation(
+                index=3,
+                project=UUID(int=902),
+                positive=False,
+                truth=None,
+                scored_ids=(OTHER,),
+            ),
+        ]
+
+        without = compute_clustering(strong_claim_clusters(observations))
+        with_list = compute_clustering(
+            strong_claim_clusters(
+                observations, [PROJECT, UUID(int=902), UUID(int=903)]
+            )
+        )
+
+        assert without.clusters == with_list.clusters
+        assert without.claims == with_list.claims
+        assert without.intraclass_correlation == (
+            with_list.intraclass_correlation
+        )
+        assert with_list.projects == without.projects + 1
