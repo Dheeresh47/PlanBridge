@@ -1945,7 +1945,7 @@ Case | compared case-insensitively, after lowercasing |
 Tokenization | split on whitespace, after normalization; tokens are compared individually, never by position or adjacency |
 Locator-bearing | a side participates in the comparison only where it yields at least one canonical kind **and** at least one canonical value; where either side does not, the rule **abstains**. See "Locator-bearing, defined at the level of a side" above |
 Edit distance | **Levenshtein** distance, as provided by the pinned RapidFuzz version |
-Maximum edit distance | **1**, and only for tokens of **4 characters or more**; shorter tokens must match exactly |
+Maximum edit distance | **1**, and only for tokens of **4 characters or more**; shorter tokens must match exactly. **Asymmetric**: a near-miss resolves only where the canonical term is strictly **longer** than the token. See "The edit-distance step is asymmetric" below |
 Abbreviation matching | prefix match where the shorter token is a prefix of the longer and is at least **4 characters** long |
 Canonical kinds and families | supplied by the **versioned deployment lexicon**: a set of locator kinds, and a set of named value families each listing its member values. **Kinds and value families are independent dimensions: any kind may co-occur with any family, and no kind-to-family mapping acts as an extraction filter.** The lexicon's contents are configuration, not contract |
 Alias resolution | each alias maps to exactly one canonical kind or one canonical value, through the versioned alias table, applied before comparison |
@@ -1955,6 +1955,72 @@ that matches: exact token match; alias-table lookup; prefix match;
 edit-distance match. Fixing the order matters because an alias and a
 near-miss could otherwise resolve differently depending on which was tried
 first.
+
+#### The edit-distance step is asymmetric
+
+**Amended 2026-11-14, before the round it governs, after measurement on
+the frozen lexicon.** The edit-distance step resolves a token to a
+canonical term only where that term is **strictly longer** than the token.
+An equal-length near-miss resolves to nothing.
+
+> Formally: a token *t* resolves to a canonical term *c* by edit distance
+> only if `len(c) > len(t)`, `len(t) >= 4`, and the Levenshtein distance
+> between them is at most 1.
+
+**Why the amendment was needed.** The symmetric rule produced a measured
+defect. Of the 125 distinct non-locator tokens in the synthetic
+generator's vocabulary, exactly two resolve to a frozen canonical value
+under a symmetric edit distance, and both are generated **actions**:
+
+| Token | Resolved to | Family |
+|---|---|---|
+`pour` | `four` | ordinal |
+`test` | `west` | compass |
+
+Both are 4 characters, as are their targets. They are 2 of the 10
+generated actions, so roughly a fifth of generated statements and activity
+names carried a spurious locator value.
+
+**The consequence, measured rather than supposed.** A spurious value makes
+a comparison **intersect** that should have been disjoint, so the rule
+cleared pairs it exists to catch:
+
+| Statement | Leading candidate | Symmetric | Asymmetric |
+|---|---|---|---|
+`pour handrail bay one` | `install handrail bay four` | agreement | **conflict** |
+`test duct zone north` | `inspect duct zone west` | agreement | **conflict** |
+
+**This amendment is stricter in the direction that matters and looser in
+none.** It removes resolutions, so it can only ever reduce the set of
+extracted values. A smaller value set can make a comparison disjoint that
+previously intersected, which turns a missed conflict into a caught one;
+it cannot turn a caught conflict into a missed one, and it cannot
+manufacture a conflict where neither side carried a locator.
+
+**What it costs, stated plainly.** An equal-length substitution typo no
+longer resolves — `alpba` against `alpha` abstains where it previously
+matched. The cost is bounded for the generated data and unbounded in
+principle for real text:
+
+- The generator's `TYPO` transformation **deletes** a character and
+  `ABBREVIATE` **truncates**, so every variant either produces is strictly
+  shorter than its canonical term and still resolves. `alph`, `brav`,
+  `char`, `delt`, `thre`, `nort` and `gree` are unaffected.
+- On real text a transposition or a substitution of equal length — a
+  plausible typing error — will now abstain. That is the safe direction:
+  abstention withholds a claim, which costs review workload, where the
+  defect it replaces produced a false agreement.
+
+**Three alternatives were considered and refused.** A stop list of
+non-locator words is the stop-word mechanism this document prohibits.
+Raising the minimum token length from 4 to 5 would disable typo tolerance
+altogether, because `ABBREVIATE` truncates to exactly 4 characters.
+Restricting a value by the kind present on the same side is the
+kind-to-family filter this document prohibits.
+
+**Prefix matching is unchanged** and remains bidirectional under its own
+rule, because neither measured collision arises through it: neither `pour`
+and `four` nor `test` and `west` is a prefix of the other.
 
 **Ambiguity always resolves to abstention.** Every case below abstains
 rather than inventing a conflict:
