@@ -1420,6 +1420,15 @@ criteria and the selection rule**: gates **G1 to G5** and preferences
 point-estimate constraints and its tie-break, and are retained there,
 under a superseded banner, as the record of that round.
 
+**Corrected 2026-11-15.** The Phase A phase table under "Revised protocol"
+described what that commit put into force as "the **P1 to P4** preference
+order". That was a drafting slip in a summary, not a second rule: six
+preferences are tabulated here and in the superseded-bullet table, and
+nothing anywhere states four. It is corrected to **P1 to P6**, and the
+slip is recorded rather than silently overwritten, because a reader of the
+committed history will find the earlier wording. **No preference, no
+direction and no threshold is changed by this correction.**
+
 This revision follows a failed held-out run. Two of its three substantive
 changes are **stricter** than what they replace, and the third corrects a
 bias; none relaxes a limit. Every threshold carried over from the previous
@@ -2666,7 +2675,7 @@ that no single step both decides a parameter and uses it:
 
 | Phase | Content | Gate to leave the phase |
 |---|---|---|
-**A — Contract approval** | Incorporate every correction; present the complete documentation diff; wait for **explicit approval**. Only then may the documentation be committed. The commit puts into force the corrected **matcher evaluation** criteria and configuration selection rule (gates **G1 to G5** and the **P1 to P4** preference order, which judge matcher configurations and say nothing about seeds), the **custody rules**, the **seed-authority clarification** and this phase order; it carries the seed-selection method and its assertions only as **approved draft wording, not as a pre-registration**. **No seed is selected in this phase, and no draw is permitted.** | the documentation is approved and committed |
+**A — Contract approval** | Incorporate every correction; present the complete documentation diff; wait for **explicit approval**. Only then may the documentation be committed. The commit puts into force the corrected **matcher evaluation** criteria and configuration selection rule (gates **G1 to G5** and the **P1 to P6** preference order, which judge matcher configurations and say nothing about seeds), the **custody rules**, the **seed-authority clarification** and this phase order; it carries the seed-selection method and its assertions only as **approved draft wording, not as a pre-registration**. **No seed is selected in this phase, and no draw is permitted.** | the documentation is approved and committed |
 **C, steps 1 to 3 — Prerequisites** | The confirmations, the lexicon freeze and the generator and evaluation work. **No dataset is generated.** | the generator is final and committed |
 **B — Pre-registration** | Two commits, in order: **B1** commits the finalized seed-selection *method* and the full set of structural assertions — this commit **is** the pre-registration, and it contains no drawn value; **B2** executes the draw and records the values with their verbatim output. The text B1 registers is the draft in "Phase B1 pre-registration draft" below. | both seeds are committed |
 **C, steps 4 to 8 — Evaluation** | The remaining steps, in order. | — |
