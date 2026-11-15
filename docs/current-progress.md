@@ -1,15 +1,19 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit **`44c0444`** on branch `main`,
+Verified against the repository at commit **`c0ce858`** on branch `main`,
 on 2026-11-15, by inspecting every file and running every test suite.
 **Test numbers below are actual run output from that verification**, not
 estimates and not carried over from an earlier session.
 
-Phase C **step 3 is complete** and **Phase B commit B1 is committed**, so
-the seed-selection method and every structural assertion are
-pre-registered and fixed. The next action is **commit B2**, the draw,
-which needs its own explicit authorization. **No seed value exists in any
-committed file.** See "The exact next step" in section 6.
+Phase C **step 3 is complete** and **Phase B is complete**: B1 at
+`44c0444` pre-registered the method, and B2 at `c0ce858` drew and
+recorded **D = `173816561`** and **H = `611310571`**. The next action is
+**Phase C step 4**, which regenerates the development split under D and
+checks its hash against Stage A's. **The held-out split has not been
+generated for its run**, and H is kept out of `SPLIT_SEEDS` so no
+ordinary call can start one. See "The exact next step" in section 6, and
+read the incidental-generation note there before touching anything
+held-out.
 
 The working tree is clean apart from the three untracked investigation
 documents, which are deliberately not tracked.
@@ -1576,13 +1580,11 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-1102 tests across 35 files.
+1147 tests across 37 files.
 
-An earlier version of this section recorded **717 tests across 28
-files**, and that figure was stale by seven files and 385 tests. The
-counts below come from a collection run at `130950e` on 2026-11-15.
-A session that needs them current should collect them again rather
-than trust this table.
+Collected at `c0ce858` on 2026-11-15. Earlier versions of this
+section recorded 435, then 717, then 1102 tests, each stale when
+read. **Collect them again rather than quoting this table.**
 
 | File | Tests |
 |---|---|
@@ -1602,6 +1604,7 @@ than trust this table.
 `test_origin_persistence_integration.py` | 33 |
 `test_clustering.py` | 32 |
 `test_evidence_cache.py` | 30 |
+`test_seed_selection.py` | 27 |
 `test_origin_migration.py` | 27 |
 `test_matching_explanations.py` | 25 |
 `test_db_prerequisites.py` | 23 |
@@ -1611,6 +1614,7 @@ than trust this table.
 `test_progress_report_validation.py` | 19 |
 `test_progress_report_reader.py` | 19 |
 `test_held_out.py` | 19 |
+`test_stage_b.py` | 18 |
 `test_progress_report_import.py` | 18 |
 `test_progress_report_segmentation.py` | 17 |
 `test_matching_config.py` | 16 |
@@ -1622,22 +1626,25 @@ than trust this table.
 `test_configuration.py` | 3 |
 `test_health.py` | 1 |
 
-### Actual results, run at commit `130950e` on 2026-11-15
+### Actual results, run at commit `c0ce858` on 2026-11-15
 
 ```
-pytest -q -m "not slow"                  1091 passed, 11 deselected in 42.26s
-pytest --require-db -m integration -q     128 passed, 974 deselected in 13.47s
-pytest -q -m slow                          11 passed, 1091 deselected in 550.49s
-pytest -q                                1102 passed in 788.33s
+pytest -q -m "not slow"                  1134 passed, 13 deselected in 129.30s
+pytest --require-db -m integration -q     128 passed, 1019 deselected in 22.45s
+pytest -q -m slow                          13 passed, 1134 deselected in 593.50s
 ```
 
-1102 collected: 1091 in the default selection plus the 11 `slow` tests.
-Zero failures, zero skips, zero errors.
+1147 collected: 1134 in the default selection plus the 13 `slow` tests.
+Zero failures, zero skips, zero errors. The three runs were executed
+across the B2 work; the full `pytest -q` selection was last run at
+`130950e` and is not re-reported here, because claiming a figure that was
+not produced at this commit is exactly what this section has twice got
+wrong.
 
 **Treat the timings as this machine on this day, not as benchmarks.** The
-`slow` selection took 550.49 s here against 167.14 s earlier the same day
-on the same code, and against 419.03 s at `e1be0b4`. The counts are the
-result and they are stable across every run; the wall clock is not.
+`slow` selection has measured 167.14 s, 550.49 s and 593.50 s on the same
+machine for the same tests. The counts are the result and they are
+stable; the wall clock is not.
 
 The integration tests run inside the default selection too, when the test
 database is reachable; `--require-db` turns a missing or outdated database
@@ -1843,13 +1850,12 @@ re-run them rather than quoting them.**
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `130950e`
-  — *feat: add the revised round's grid, gates, figures and re-cut*, the
-  end of Phase C sub-step 3f and of step 3.
+- **Branch:** `main`. **Latest commit:** `c0ce858`
+  — *docs: record the drawn seeds D and H (B2)*, the end of Phase B.
 - **Working tree: clean** apart from the three untracked investigation
   documents, and this file if this record is itself uncommitted. See
   "Uncommitted work" immediately below.
-- **`origin/main` is at `196ec81`; `main` is 33 commits ahead and
+- **`origin/main` is at `196ec81`; `main` is 38 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
   Nothing has ever been pushed from this run of work, by choice.
 - The counts here were read from `git` on 2026-11-15. Earlier versions of
@@ -1887,16 +1893,19 @@ investigations.
 - **`vocabulary-v1` must not be edited either**, for the same reason: the
   recorded dataset hashes and development figures reproduce only under it.
   See section 2.16.
-- **The Phase B1 pre-registration is committed**, `44c0444`. The method
-  and every structural assertion are now fixed, and the draw is permitted
-  **only under commit B2, on its own explicit authorization**. **No seed
-  value appears in any committed file**, verified by grepping the whole
-  contract for any nine-digit integer: the only matches are the range
-  bounds and the span.
-- **No dataset was generated or modified** and no seed was drawn. The
-  existing test suite regenerates both gated splits in memory for hash
-  and leakage checks, which the contract sanctions as regression and
-  reproducibility use; no held-out evaluation was run.
+- **Phase B is committed.** B1 at `44c0444` pre-registered the method and
+  every structural assertion, containing no value; B2 at `c0ce858` drew
+  and recorded **D** and **H**. The draw happened once, and
+  `run_selection` refuses a second one now that a seed exists.
+- **No evaluation dataset was generated for a run, and no held-out run
+  happened.** Stage A generated the development split once under the
+  validation-only override, which the contract permits under four
+  conditions, and its hash is recorded. The test suite regenerates the
+  two *retired* gated splits in memory for hash and leakage checks, which
+  the contract sanctions as regression and reproducibility use. One
+  incidental generation under **H** occurred through a stale test before
+  the guard existed; nothing about that split was observed and the user
+  decided H stands. See the note in "The exact next step".
 - The **three untracked documents** are the design investigations behind
   the 2026-11-09 amendment. Everything load-bearing from them is already
   in the contract, in this file and in the lexicon audit; they are kept as
@@ -1909,6 +1918,11 @@ commit, which is the established practice in this project.
 Unpushed commits, newest first, read from `git` on 2026-11-15:
 
 ```
+c0ce858 docs: record the drawn seeds D and H (B2)
+69a788e docs: record the B1 pre-registration in the handoff
+44c0444 docs: pre-register the seed-selection method and its assertions (B1)
+85012ef feat: assert out-of-lexicon locator schemes at Stage B
+33b546e docs: bring the handoff record up to the end of step 3
 130950e feat: add the revised round's grid, gates, figures and re-cut
 7825060 docs: correct the Phase A table's preference count to P1 to P6
 1021f82 docs: bring the handoff record up to the end of sub-step 3e
@@ -1980,44 +1994,45 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS PHASE B COMMIT B2**, on its own explicit
+> **THE NEXT ACTION IS PHASE C STEP 4**, on its own explicit
 > authorization. Phase C steps 1 to 3 are complete and committed, ending
-> at `130950e`, and the Stage B out-of-lexicon assertion followed at
-> `85012ef`. See section 2.16 for what each sub-step did.
+> at `130950e`, with the Stage B out-of-lexicon assertion at `85012ef`,
+> and **Phase B is complete**: B1 at `44c0444` and B2 at `c0ce858`.
 >
-> **B1 is committed**, `44c0444`. It registered the seed-selection
-> *method* and the full set of structural assertions, carrying one
-> correction the step 1 to 3 work showed to be necessary — the Group 3
-> row's realized figure of 15 in place of an expected 21. **That commit
-> is the pre-registration**, and it contains **no drawn value**.
+> **The seeds are drawn and recorded.** D = `173816561`,
+> H = `611310571`, candidate pair 1 of 10, the first to pass Stage A.
+> Drawn by `secrets.randbelow`, chosen by no person. The verbatim record
+> is `docs/phase-b2-seed-draw.md`, which is written once and never
+> edited.
 >
-> **B2 is the next action, and it needs its own explicit
-> authorization.** It executes the draw, in a single invocation, and
-> records the
-> values with their verbatim output: all ten ordered candidate pairs in
-> draw order, each pair's assertion-by-assertion result, the exact
-> rejection reason for every rejected pair, and the selected **D** and
-> **H**.
+> **Step 4 regenerates the development split under D and confirms its
+> hash equals the one Stage A recorded**,
+> `cd5a7c48f47ac577095d7c863adec1fd8e540f49c1401274038309981c14283f`. A
+> mismatch means the generator changed after Phase B and **halts the
+> round**. A test already asserts this equality, so step 4's check is
+> live rather than pending.
 >
-> **The user authorizes B2's execution; the user does not pick the
-> values.** The pre-registered `secrets.randbelow` procedure selects D and
-> H by drawing ten ordered candidate pairs and taking the first that
-> passes Stage A. **No one hand-picks either** — not the user, not an
-> implementer, not a session; a hand-picked value would void the
-> pre-registration. A session must not execute B2 without explicit
-> authorization.
+> **Then step 5**, the development search over the 600-cell grid, which
+> is `run_revised_development_search`. It is a **recorded evaluation run
+> under its own authorization**, not something a test suite performs: a
+> test asserts that nothing calls it. Its result would be a selection.
 >
-> Stage A needs a **validation-only** development generation for its
-> Group 2 and Group 3 assertions, under the four conditions the contract
-> fixes: documented as validation-only, constituting no evaluation,
-> artifact hashes recorded, and labelled so it cannot be mistaken for the
-> evaluation dataset. **No validation-only held-out generation is
-> permitted, at any stage, for any purpose.**
+> **Step 6 is the freeze point**, and **held-out generation may not begin
+> before it has completed**. Steps 4 to 8 are not reorderable.
 >
-> **Then Phase C steps 4 to 8**, which are not reorderable. Step 4
-> confirms D and H and checks the regenerated development hash against
-> Stage A's; step 6 is the freeze point; held-out generation may not begin
-> before step 6 has completed.
+> **H is recorded as a value and deliberately kept out of
+> `SPLIT_SEEDS`**, so no ordinary call can generate that split: a seed
+> there is one any caller may generate from, and generating the held-out
+> split spends H irreversibly. The authorized step must name
+> `LOCATOR_HELD_OUT_SEED` explicitly.
+>
+> **One incidental generation under H occurred on 2026-11-15**, before
+> that guard existed, inside a stale test that still asserted the pre-B2
+> refusal. Nothing about the split was computed, read, reported or
+> committed, and **the user decided H stands**. The decision is recorded
+> in the contract under "An incidental generation under H, and the
+> decision taken on it". It is not a precedent, and any further
+> generation under H spends it.
 >
 > **Do not**, before that authorization: draw a seed; generate any
 > dataset; edit the frozen lexicon, `vocabulary-v1`, or any registered
@@ -2081,9 +2096,15 @@ result sooner:
     vocabulary, the ICC and design-effect estimator, the cluster bootstrap
     and the revised round's grid, gates, figures and re-cut. See section
     2.16.
-13. **Phase B, then Phase C steps 4 to 8** — not started. **No seed is
-    chosen and no dataset is generated.** B1 is the pre-registration and
-    contains no value; B2 executes the draw under its own authorization.
+13. **Phase B** — **complete**. B1 at `44c0444` pre-registered the
+    method and every structural assertion, containing no value; B2 at
+    `c0ce858` drew **D = `173816561`** and **H = `611310571`** as
+    candidate pair 1 of 10 and recorded the verbatim output in
+    `docs/phase-b2-seed-draw.md`.
+14. **Phase C steps 4 to 8** — not started. Step 4 confirms the seeds and
+    the development hash; step 5 runs the search; step 6 is the freeze
+    point; **held-out generation may not begin before step 6 has
+    completed**, and nothing has generated that split for its run.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -2571,11 +2592,14 @@ load-bearing rules, in brief:
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
 6. **Start from "The exact next step" in section 6.** The immediate
-   action is **Phase B commit B2**, on its own explicit authorization.
-   Phase C steps 1 to 3 are complete, and **B1 is committed**, `44c0444`,
-   so the method and every structural assertion are pre-registered and
-   fixed. B2 executes the draw and records the values with their verbatim
-   output. **No seed value exists yet in any committed file.**
+   action is **Phase C step 4**, on its own explicit authorization. Phase
+   C steps 1 to 3 and the whole of Phase B are complete: B1 at `44c0444`
+   pre-registered the method, B2 at `c0ce858` drew D and H. Step 4
+   regenerates the development split under D and confirms its hash
+   against Stage A's; step 5 is the development search, a recorded
+   evaluation run rather than anything a test performs; step 6 is the
+   freeze point, and held-out generation may not begin before it has
+   completed.
 7. **The first gated round ran and its held-out evaluation FAILED.**
    Sections 2.9 to 2.13 record the gate's implementation, the development
    search that selected and froze `planbridge-matcher-2`, the single
@@ -2593,17 +2617,19 @@ load-bearing rules, in brief:
      held-out run failed.
    - The approval workflow, matching persistence and the HTTP surface are
      still missing, so the gate is **not wired into anything that runs**.
-8. **Seed authority: the user authorizes, the procedure selects.** The
-   user gives explicit authorization for commit **B2** to execute; the
-   **values** of **D** and **H** are then produced by the pre-registered
-   `secrets.randbelow` procedure, not chosen by anyone. Neither a session
-   nor the user hand-picks them — that is the point of pre-registering a
-   CSPRNG draw, and hand-picking would void the pre-registration. **B1
-   contained no seed value** and is committed as `44c0444`, so the draw is
-   now permitted — but **only under B2 and only on explicit
-   authorization**. A general instruction to proceed is not that
-   authorization: the draw fixes D and H permanently, and H is spent the
-   moment its split's generation begins.
+8. **The seeds are drawn; the held-out one is the thing to be careful
+   with.** B1 contained no value and B2 drew D and H by
+   `secrets.randbelow`, chosen by no person — neither a session nor the
+   user hand-picks a seed, which is the point of pre-registering a CSPRNG
+   draw. Both are now recorded, so that authority question is settled.
+   What replaces it: **H is spent the moment its split's generation
+   begins**, so H is deliberately absent from `SPLIT_SEEDS` and the
+   authorized step must name `LOCATOR_HELD_OUT_SEED` explicitly. An
+   incidental generation under H already happened once, on 2026-11-15,
+   through a stale test; nothing about the split was observed and the user
+   decided H stands, which is recorded in the contract and is **not a
+   precedent**. **A general instruction to proceed is not authorization
+   to generate held-out data or to run step 5.**
 9. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
