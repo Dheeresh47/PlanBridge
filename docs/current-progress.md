@@ -1,14 +1,16 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit **`e1be0b4`** on branch `main`,
-on 2026-11-10, by inspecting every file, running every test suite and
-querying both databases. **Test numbers below are actual run output from
-that verification**, not estimates and not carried over from an earlier
-session.
+Verified against the repository at commit **`130950e`** on branch `main`,
+on 2026-11-15, by inspecting every file and running every test suite.
+**Test numbers below are actual run output from that verification**, not
+estimates and not carried over from an earlier session.
 
-**There is uncommitted work in the tree. Read "Uncommitted work" in
-section 5 before doing anything else** — a documentation change is drafted
-and awaiting approval, and a new session must not overwrite or discard it.
+Phase C **step 3 is complete**: sub-step 3f is committed, and with it the
+whole locator-rule step. The next action is **Phase B**, which needs its
+own authorization. See "The exact next step" in section 6.
+
+The working tree is clean apart from the three untracked investigation
+documents, which are deliberately not tracked.
 
 `docs/project-contract.md` remains the authoritative specification. This
 document describes state; it never overrides the contract.
@@ -1129,11 +1131,16 @@ in the loader and asserted by a test that must never regenerate it.
 
 ### 2.16 Phase C step 3 — the locator rule, in sub-steps
 
-Step 3 is being built and committed in pieces. Sub-steps **3a to 3c** are
-done; **3d to 3f** are not started. The rule exists and routes correctly,
-but **nothing in the evaluation consults it yet**: both searches still
-call `result_for` without a registry, so the two recorded rounds
-reproduce unchanged.
+Step 3 is **complete**. Sub-steps **3a to 3f** are all committed, ending
+at `130950e`.
+
+The rule is now switched on in the revised round, and **only** there:
+`gated_search` and `development_search` still call `result_for` without a
+registry, so the recorded ungated and first-gated rounds reproduce
+unchanged. The revised round passes the frozen registry at its own call
+site, which is what makes its figures measure the locator-bearing
+matcher — and that round cannot run at all until commit B2 records
+seed **D**.
 
 **Five design decisions were settled before any of it was written.**
 
@@ -1369,35 +1376,113 @@ and below roughly thirty clusters the percentiles stop responding to the
 data at all — which is the mechanism behind the contract's warning about
 this regime, and this project has 24 clusters.
 
-#### What step 3 still owes — 3f only
+#### 3f — the revised round's grid, gates, figures and re-cut
 
-3f is the largest sub-step and the only one that changes what the
-evaluation **concludes**:
+**Committed `130950e`**, with its contract correction at **`7825060`**.
+Step 3 is now complete.
 
-- gated-specific grid constants, **600 cells**, and a gated selection key
-  with **P4 reversed** — kept separate from the ungated constants so the
-  recorded 420-cell round stays reproducible, which was decision 3;
-- **G1 to G5**, with G3 read from the Wilson **upper bound** and the
-  safeguard taking the **larger** of the two bounds where the design
-  effect exceeds 1.5, composing 3d and 3e;
-- the three locator figures — abstention, conflict and true-claim
-  sacrifice — with the assertion that they partition the evaluated
-  population exactly;
-- the mechanism decomposition of false claims;
-- the **sensitivity re-cut** at 5, 10 and 20 per cent, with ordinary
-  Wilson intervals and **no** safeguard, per the Variant A scope;
-- the NumPy version record, and eligibility that disqualifies a
-  non-reproducible run;
-- and **switching the rule on**: passing the registry at the gated call
-  site, the line that makes every figure above measure the
-  locator-bearing matcher.
+**It is new modules, not a mutated `gated_search`.** Two structural
+reasons, and the first was nearly missed: `test_gated_evaluation.py` has
+two `slow` tests that pin the first gated round's outcome through
+`run_gated_development_search`, so editing that module in place would
+have destroyed the record of a round that ran. The second reason is
+decisive on its own — they are **different splits**. `gated_search` runs
+seed `20261103` under `vocabulary-v1`; this round runs
+`locator_development` under `vocabulary-v2` and seed **D**, which is
+absent from `SPLIT_SEEDS`. One module cannot be both.
 
-**One thing to know before starting it.** 3d measured the design effect at
-exactly 1.0000 on the development split, so the safeguard will be reported
-and will **never bind** on current data. Its binding path therefore needs
-constructed tests rather than dataset evidence, which is the same
-situation as the single-character alias and should be recorded the same
-way.
+| Module | What it owns |
+|---|---|
+`revised_eligibility.py` | the 600-cell grid, G1 to G5, P1 to P6, the governing bound, the NumPy disqualification |
+`locator_figures.py` | the evaluated population and the three figures |
+`sensitivity.py` | the blind-spot re-cut and the share roles |
+`revised_search.py` | orchestration, mechanism decomposition, scenarios, the report |
+
+**The grid's dimensions are written out, not imported.** Copying the
+ungated tuples by reference would mean an edit there silently moved this
+grid. A test asserts the amendment's claims as facts over whole
+configurations rather than over the accept-floor tuple: all 420 old cells
+retained, 0 removed, 180 added, each added cell differing only in its
+accept floor.
+
+**The evaluated population is derived by re-routing with the verdict
+suppressed** — `route(replace(result, locator=None), config)` — rather
+than by re-deriving the router's floor, margin and identifier conditions.
+That is the one-assembly-path discipline applied to a counterfactual, and
+it matters for a case a reason-list reading gets wrong: an event carrying
+**both** an identifier blocker and a locator conflict records
+`locator_conflict` as a reason, because the router keeps the reason where
+a higher-precedence outcome outranks it, but it is **outside** the
+population. A test pins exactly that event.
+
+**The safeguard is composed here and nowhere else.** `bootstrap.py`
+deliberately does not decide whether it binds and `clustering.py`
+deliberately reports an unavailable design effect rather than a default,
+so 3f is where the three meet. The rule is `max`, never "whichever
+passes", and a test proves the loophole is closed: where Wilson passes at
+0.05 and the cluster bound does not, the configuration **fails**.
+
+**The re-cut needed one generator field.** `SyntheticReport` gains
+`origin_draw`, the single uniform draw each report already consumed. It
+adds no randomness and moves no row, and it is **absent from
+`dataset_hash`**, which enumerates its fields explicitly — a test pins
+that the recorded development hash `f17dc78f…` is unmoved. The strongest
+evidence that the re-cut is exact is that a re-cut at the baseline share
+is the **identity**: zero reports move.
+
+**Validation over the retired split, which is a regression check and not
+a selection.** Driven at matcher-2's searched values with the rule on,
+seed `20261103`:
+
+| | Recorded, no rule | Measured, rule on |
+|---|---|---|
+Claims | 274 | **270** |
+False claims | 11 | **7** |
+Wilson interval | [0.0226, 0.0704] | [0.0126, 0.0525] |
+Top-1 | 0.9621 | 0.9621, unmoved |
+Escalation | 0.1703 | 0.1703, unmoved |
+
+The evaluated population is 274, which equals the recorded claim count
+exactly; the two had to agree. The partition holds: 108 abstentions, 4
+conflicts, 162 agreements. True-claim sacrifice 0 of 263.
+
+**This diverges from the design review, and the divergence is explained
+rather than tuned away.** The review's prototype caught 6 of 11 and left
+268 claims with 5 false. The cause is **lexicon coverage**: that
+prototype's vocabulary coincided with the generator's full qualifier set,
+which its own §3.4 admits, while `lexicon-v1` deliberately knows only 8
+of partition A's 12 locators — so partition A's `level …` locators
+abstain, which is most of the 108. The 2026-11-14 asymmetry amendment
+pushes the other way and is the smaller effect. The lexicon audit's 8/4
+balance predicts this.
+
+**The formatter would otherwise never have run.** The round's own split
+cannot be generated until B2, so `build_report` takes a dataset rather
+than generating one, and a `slow` test renders the whole report over the
+retired split. Without it the first real run would have been the first
+time the report was rendered. That test asserts the plumbing, never a
+verdict.
+
+**Two paths are covered by construction, not by data.** 3d measured the
+design effect at exactly 1.0000, so the safeguard's binding path is
+unreachable on current data; and a correctly pinned environment cannot
+produce the NumPy disqualification at all. Both are the same situation as
+the single-character alias and are recorded the same way.
+
+#### The contract correction 3f required
+
+**Committed `7825060`**, before the code, as this project's practice
+requires.
+
+The Phase A phase table under "Revised protocol" described that commit as
+putting "the **P1 to P4** preference order" into force, while "Second
+revision of the criteria and selection rule" — which declares itself the
+sole authoritative statement of the selection rule — tabulates **six**
+preferences, as does the superseded-bullet table. Nothing anywhere states
+four. It was a drafting slip in a summary rather than a second rule,
+corrected to P1 to P6 with the slip recorded in the authoritative
+subsection, because a reader of the committed history will find the
+earlier wording. **No preference, direction or threshold changed.**
 
 ---
 
@@ -1486,30 +1571,43 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-717 tests across 28 files.
+1102 tests across 35 files.
+
+An earlier version of this section recorded **717 tests across 28
+files**, and that figure was stale by seven files and 385 tests. The
+counts below come from a collection run at `130950e` on 2026-11-15.
+A session that needs them current should collect them again rather
+than trust this table.
 
 | File | Tests |
 |---|---|
+`test_locator_lexicon.py` | 104 |
+`test_revised_evaluation.py` | 78 |
+`test_gated_evaluation.py` | 71 |
+`test_locator.py` | 64 |
+`test_origin_review_integration.py` | 56 |
+`test_metrics.py` | 52 |
 `test_matching.py` | 48 |
-`test_metrics.py` | 44 |
 `test_development_search.py` | 44 |
 `test_origin.py` | 42 |
+`test_vocabulary.py` | 41 |
 `test_synthetic_dataset.py` | 40 |
-`test_gated_evaluation.py` | 71 |
-`test_held_out.py` | 19 |
-`test_origin_review_integration.py` | 56 |
-`test_origin_persistence_integration.py` | 33 |
 `test_matching_routing.py` | 35 |
+`test_locator_routing.py` | 35 |
+`test_origin_persistence_integration.py` | 33 |
+`test_clustering.py` | 32 |
 `test_evidence_cache.py` | 30 |
+`test_origin_migration.py` | 27 |
 `test_matching_explanations.py` | 25 |
 `test_db_prerequisites.py` | 23 |
+`test_bootstrap.py` | 23 |
 `test_progress_event_extraction.py` | 21 |
+`test_origin_admission.py` | 21 |
 `test_progress_report_validation.py` | 19 |
 `test_progress_report_reader.py` | 19 |
+`test_held_out.py` | 19 |
 `test_progress_report_import.py` | 18 |
 `test_progress_report_segmentation.py` | 17 |
-`test_origin_migration.py` | 27 |
-`test_origin_admission.py` | 21 |
 `test_matching_config.py` | 16 |
 `test_project_identifier.py` | 13 |
 `test_import_validation.py` | 11 |
@@ -1519,45 +1617,35 @@ truncate or reset the development database as part of a test.
 `test_configuration.py` | 3 |
 `test_health.py` | 1 |
 
-### Actual results, run at commit `e1be0b4` on 2026-11-10
+### Actual results, run at commit `130950e` on 2026-11-15
 
 ```
-pytest -q -m "not slow"                  712 passed, 5 deselected in 123.96s
-pytest --require-db -m integration -q    128 passed, 589 deselected in 21.71s
-pytest -q -m slow                        5 passed, 712 deselected in 419.03s
+pytest -q -m "not slow"                  1091 passed, 11 deselected in 42.26s
+pytest --require-db -m integration -q     128 passed, 974 deselected in 13.47s
+pytest -q -m slow                          11 passed, 1091 deselected in 550.49s
+pytest -q                                1102 passed in 788.33s
 ```
 
-717 collected: 712 in the default selection plus the 5 `slow` tests. Zero
-failures, zero skips, zero errors.
+1102 collected: 1091 in the default selection plus the 11 `slow` tests.
+Zero failures, zero skips, zero errors.
 
-All three runs were executed on 2026-11-10 at `e1be0b4`. The `slow`
-selection reproduced its earlier result exactly on pass and deselect
-counts — 5 passed, 712 deselected — while its wall clock moved from
-610.55 s to 419.03 s between runs on the same code. **Treat the timings
-as this machine on this day, not as benchmarks**; the counts are the
-result, and they are stable.
+**Treat the timings as this machine on this day, not as benchmarks.** The
+`slow` selection took 550.49 s here against 167.14 s earlier the same day
+on the same code, and against 419.03 s at `e1be0b4`. The counts are the
+result and they are stable across every run; the wall clock is not.
 
 The integration tests run inside the default selection too, when the test
 database is reachable; `--require-db` turns a missing or outdated database
 into a failure instead of a skip. The `slow` selection runs the 420-cell
-equivalence matrix, the ungated full-grid search twice, and the gated
-full-grid search twice, which is why it dominates the wall clock.
+equivalence matrix, the ungated full-grid search twice, the gated
+full-grid search twice, and the revised round's validation over the
+retired split, which is why it dominates the wall clock.
 
-An earlier version of this document carried results from commit `b4644e0`
-(435 tests) against a test count of 717. That block was stale and has been
-replaced; the figures above were produced by the verification run on
-2026-11-10.
-
-Zero failures, zero skips, zero errors. The default suite passes from both
-the repository root and `backend/`.
-
-The timings above are slower than the figures recorded at `b80ae64`
-(19.33 s for the default suite) on the same machine. Part is real — the
-slow suite now runs the full 420-cell search twice for its determinism
-check — but the default suite measured 56.45 s even with the new test
-files excluded, so most of the difference is machine conditions, not a
-regression. Treat these numbers as this machine on this day, not a
-benchmark.
+Earlier versions of this section carried results from `b4644e0` (435
+tests) and then from `e1be0b4` (717 tests). Both were stale when read;
+the figures above were produced on 2026-11-15. The pattern is worth
+noting rather than repeating: **this document's own counts go stale, so
+re-run them rather than quoting them.**
 
 ### Test design worth preserving
 
@@ -1698,17 +1786,18 @@ benchmark.
 24. ~~Open: how the 5, 10 and 20 per cent sensitivity scenarios are
     computed.~~ **Resolved 2026-11-13** as an exact re-cut of the one
     generated split; see section 2.14, conflict 2.
-25. **Step 3 owes only 3f.** Sub-steps 3a to 3e are committed; see
-    section 2.16. Still absent, and all of it 3f's: the 600-cell gated
-    grid, since `ACCEPT_FLOORS` holds the ungated seven and must keep
-    them; G3 read from the Wilson upper bound, where `rejections_for`
-    still tests the point estimate; P4 reversed, where `selection_key`
-    still sorts the accept floor ascending; the safeguard composing the
-    Wilson and cluster bounds; the three locator figures; the mechanism
-    decomposition; the sensitivity re-cut; a NumPy version record on a
-    run, which "Version enforcement" requires; and the registry actually
-    being passed at the gated call site, without which none of the above
-    measures the locator rule at all.
+25. ~~Step 3 owes only 3f.~~ **Step 3 is complete**, `130950e`; see
+    section 2.16. What replaces this item is narrower and worth carrying:
+    the revised round is implemented but **has never been run on its own
+    data and cannot be**, because `locator_development` has no seed until
+    commit B2. Everything it reports is therefore verified by constructed
+    tests plus a regression run over the retired split `20261103`, and
+    **two paths have no dataset evidence at all**: the design-effect
+    safeguard's binding branch, since the measured design effect is
+    exactly 1.0000, and the NumPy-version disqualification, which a
+    correctly pinned environment cannot produce. Both are covered by
+    construction, which is the same situation as the single-character
+    alias.
 26. ~~The locator rule needs two code changes before it is
     implementable.~~ **Both done in 3b**, `82ef2bb`: `locator_conflict`
     sits in a third reason category so it can be recorded, and the verdict
@@ -1729,26 +1818,46 @@ benchmark.
     fingerprint** `015998a5...` is computed over the parsed documents and
     is line-ending independent, so it is the tamper check to use. A test
     asserts it and must never regenerate it.
+29. **The revised round's measured figures diverge from the design
+    review's prototype, and the divergence is explained rather than
+    reconciled.** Over the retired split the frozen rule catches 4 of 11
+    false claims where the review's prototype caught 6, leaving 270 claims
+    with 7 false against its 268 with 5. The cause is lexicon coverage:
+    the prototype's vocabulary coincided with the generator's full
+    qualifier set, which its own §3.4 admits, while `lexicon-v1` knows
+    only 8 of partition A's 12 locators, so 108 of 274 evaluated
+    candidates abstain. **Do not treat the review's figures as a target
+    the implementation should reach.** They were measured under a lexicon
+    fitted to the data, which is exactly what freezing the lexicon exists
+    to prevent, and the frozen rule abstaining more is the intended
+    behaviour rather than a regression.
+30. **`evaluation/benchmark.py` is still not written.** It is the last
+    item of the six-step evaluation plan and nothing depends on it.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `c22817a`
-  — *feat: add the project-level cluster bootstrap*, the end of Phase C
-  sub-step 3e.
-- **Working tree: NOT clean.** See "Uncommitted work" immediately below.
-- **`origin/main` is at `196ec81`; `main` is 30 commits ahead and
+- **Branch:** `main`. **Latest commit:** `130950e`
+  — *feat: add the revised round's grid, gates, figures and re-cut*, the
+  end of Phase C sub-step 3f and of step 3.
+- **Working tree: clean** apart from the three untracked investigation
+  documents, and this file if this record is itself uncommitted. See
+  "Uncommitted work" immediately below.
+- **`origin/main` is at `196ec81`; `main` is 33 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
   Nothing has ever been pushed from this run of work, by choice.
+- The counts here were read from `git` on 2026-11-15. Earlier versions of
+  this section said 30 commits ahead and then 19 unpushed, both stale
+  when read. **Re-read them from `git`, never from this file.**
 - These figures were verified at the time of writing. A session that needs
   them current should re-read them from `git`, not from this file.
 
 ### Uncommitted work — read this before coding
 
-**Phase C steps 1 and 2 and sub-steps 3a to 3e are all committed**; see
-sections 2.14 to 2.16. The working tree is clean apart from this file, if
-this record is itself uncommitted, and the three untracked
+**Phase C steps 1, 2 and 3 are all committed**, sub-steps 3a to 3f
+included; see sections 2.14 to 2.16. The working tree is clean apart from
+this file, if this record is itself uncommitted, and the three untracked
 investigations.
 
 ```
@@ -1758,10 +1867,15 @@ investigations.
 ?? docs/origin-blind-spot-investigation.md
 ```
 
-- **Step 3 is not finished.** Sub-step **3f** is not started, and the
-  locator rule is **not switched on in the evaluation**: both searches
-  still call `result_for` without a registry, which is why the recorded
-  ungated and first-gated rounds keep reproducing.
+- **Step 3 is finished, and the next action is Phase B**, which needs its
+  own explicit authorization. The locator rule is switched on in the
+  revised round only: `gated_search` and `development_search` still call
+  `result_for` without a registry, which is why the recorded ungated and
+  first-gated rounds keep reproducing.
+- **The revised round cannot run.** `locator_development` has no seed
+  until commit **B2**, so generation refuses with an error naming B2. That
+  refusal is deliberate and must not be worked around by defaulting a
+  seed.
 - **The frozen lexicon must not be edited.** The registry is append-only;
   a change of any kind is a new version with its own fingerprint. See
   section 2.15 and `backend/config/locator/README.md`.
@@ -1785,9 +1899,25 @@ investigations.
 asked.** The user reviews a complete diff before each documentation
 commit, which is the established practice in this project.
 
-Unpushed commits, newest first:
+Unpushed commits, newest first, read from `git` on 2026-11-15:
 
 ```
+130950e feat: add the revised round's grid, gates, figures and re-cut
+7825060 docs: correct the Phase A table's preference count to P1 to P6
+1021f82 docs: bring the handoff record up to the end of sub-step 3e
+c22817a feat: add the project-level cluster bootstrap
+1b51a3a feat: add the ICC and design-effect estimator
+eccd7e1 feat: version the generator vocabulary and add the locator schemes
+788e8bb docs: version the generator vocabulary
+82ef2bb feat: route a locator conflict to low_confidence
+bd7b965 feat: add locator extraction and the conflict test
+1671719 docs: make the locator edit-distance step asymmetric
+372895b docs: record the Phase C step 2 freeze in the progress handoff
+b0988f7 feat: freeze the locator lexicon and add its loader
+da0edc1 docs: resolve Phase C step 1 contract conflicts
+727be14 docs: adopt the Phase A amendment and defer the B1 pre-registration
+e1be0b4 docs: amend the evaluation contract after the failed held-out run
+4742096 feat: run the held-out gated evaluation once; it failed
 2e752c2 docs: record the gated evaluation result and the frozen selection
 d865f06 feat: freeze the configuration the gated search selected
 ba0c9c5 feat: add the gated evaluation and its development search
@@ -1805,17 +1935,6 @@ ed747e0 docs: decide project-origin verification as a separate gate
 be010e3 docs: record the failed development selection round
 b4644e0 feat: implement development matching evaluation and selection
 da90962 feat: implement synthetic evaluation metrics
-196ec81 docs: record current progress and handoff state
-b80ae64 feat: add cached matching evidence for evaluation
-eab03ab feat: add deterministic synthetic evaluation dataset
-f18ab70 refactor: extract reusable matching result assembly
-887defd docs: define synthetic evaluation parameters
-aa9b92b feat: add activity match routing and explanations
-8d8c92b feat: implement pure activity matching and scoring
-41d01a3 docs: define the margin when only one candidate is scored
-b7eb4c4 build: add the matching dependencies and transitive pins
-c76ebfc fix: declare the undeclared transitive dependencies
-8ca666d docs: define the activity matching and ranking policy
 ```
 
 Milestone commits before that: `29723ea` (extraction concurrency lock),
@@ -1834,7 +1953,7 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, and a matching service that consults admission |
 `backend/evaluation/benchmark.py` | not written |
 Held-out evaluation | **ran once and failed**: the false-strong-match rate was 0.0605 at the pessimistic end against a 0.05 limit. Not rerun, nothing retuned. See section 2.12 |
-Revised round under the 2026-11-09 amendment | **contract amended, nothing implemented**: new criteria, interval safeguard, locator rule, re-centred grid, retired splits and revised protocol are in the contract. Seeds D and H are not yet chosen and no dataset exists. See section 2.13 |
+Revised round under the 2026-11-09 amendment | **implemented and unrunnable**: the locator rule and its routing, the frozen lexicon, the versioned vocabulary, the clustering estimator, the cluster bootstrap, the 600-cell grid, G1 to G5, P1 to P6, the three locator figures, the mechanism decomposition and the sensitivity re-cut are all committed. **Seeds D and H are not chosen and no dataset exists**, so the round cannot run: generation refuses with an error naming commit B2. See sections 2.13 to 2.16 |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -1854,39 +1973,51 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS PHASE C SUB-STEP 3f**, on its own explicit
-> approval. Sub-steps 3a to 3e are committed, ending at `c22817a`. See
-> section 2.16 for what each did and what 3f owes.
+> **THE NEXT ACTION IS PHASE B**, on its own explicit authorization.
+> Phase C steps 1 to 3 are complete and committed, ending at `130950e`.
+> See section 2.16 for what each sub-step did.
 >
-> **Propose the design before writing any of it**, as every sub-step so
-> far has done, and expect the contract to need no amendment: every
-> threshold, gate, preference, figure and method 3f implements is already
-> registered. If an amendment does turn out to be needed, it goes in its
-> own commit **before** the code, which is this project's practice.
+> **Phase B is two separately authorized commits, in order.**
 >
-> **Do not**, in 3f: draw a seed; generate a dataset; edit the frozen
-> lexicon, `vocabulary-v1`, or any registered matcher configuration;
-> mutate the ungated grid constants or `selection_key`, whose recorded
-> 420-cell round must stay reproducible; or touch the Phase B1
-> pre-registration draft.
+> **B1** commits the finalized seed-selection *method* and the full set of
+> structural assertions, unchanged from the Phase B1 draft except for any
+> correction the step 1 to 3 work showed to be necessary. **That commit
+> *is* the pre-registration**, and it **contains no drawn value**. Until
+> it exists, no draw may occur and nothing may describe the method, the
+> range, the exclusions, the candidate count or any assertion as
+> pre-registered.
 >
-> **Then Phase B**, as two separately authorized commits: **B1** commits
-> the finalized seed-selection method and all structural assertions, and
-> that commit **is** the pre-registration; **B2** then executes the draw.
-> The user authorizes B2's execution; the pre-registered
-> `secrets.randbelow` procedure selects **D** and **H**. **Then** Phase C
-> steps 4 to 8.
+> **B2** then executes the draw, in a single invocation, and records the
+> values with their verbatim output: all ten ordered candidate pairs in
+> draw order, each pair's assertion-by-assertion result, the exact
+> rejection reason for every rejected pair, and the selected **D** and
+> **H**.
 >
-> **Step 2 — then Phase B**, as two separately authorized commits: **B1
-> commits the finalized method and all structural assertions, and that
-> commit *is* the pre-registration**; B2 then executes the draw. **The user authorizes B2's execution; the user does
-> not pick the values.** The pre-registered `secrets.randbelow` procedure
-> selects **D** and **H** by drawing ten ordered candidate pairs and
-> taking the first that passes Stage A. A session must not substitute a
-> hand-picked seed, and must not execute B2 without explicit
+> **The user authorizes B2's execution; the user does not pick the
+> values.** The pre-registered `secrets.randbelow` procedure selects D and
+> H by drawing ten ordered candidate pairs and taking the first that
+> passes Stage A. **No one hand-picks either** — not the user, not an
+> implementer, not a session; a hand-picked value would void the
+> pre-registration. A session must not execute B2 without explicit
 > authorization.
 >
-> **Step 3 — then Phase C steps 4 to 8.**
+> Stage A needs a **validation-only** development generation for its
+> Group 2 and Group 3 assertions, under the four conditions the contract
+> fixes: documented as validation-only, constituting no evaluation,
+> artifact hashes recorded, and labelled so it cannot be mistaken for the
+> evaluation dataset. **No validation-only held-out generation is
+> permitted, at any stage, for any purpose.**
+>
+> **Then Phase C steps 4 to 8**, which are not reorderable. Step 4
+> confirms D and H and checks the regenerated development hash against
+> Stage A's; step 6 is the freeze point; held-out generation may not begin
+> before step 6 has completed.
+>
+> **Do not**, before that authorization: draw a seed; generate any
+> dataset; edit the frozen lexicon, `vocabulary-v1`, or any registered
+> matcher configuration; mutate the ungated grid constants or
+> `selection_key`, whose recorded 420-cell round must stay reproducible;
+> or touch the Phase B1 pre-registration draft.
 >
 > The Stage B custody question that previously blocked part of step 3 is
 > **resolved**; see "Known issues" item 21.
@@ -1926,16 +2057,27 @@ result sooner:
    revised phase order as binding, and the seed-selection method as
    **approved draft wording that is not yet pre-registered**. The
    pre-registration is the later **B1** commit.
-9. **The 2026-11-13 Phase C step 1 amendment** — **drafted and
-   UNCOMMITTED**, awaiting approval. Four approved conflict resolutions.
-   They change **no existing approved methodology**, and they **formally
-   specify** the sensitivity methodology, the safeguard's scope over it,
-   the locator extraction boundary and the pairing policy, which the
-   contract had left unspecified. See section 2.14 and section 5,
-   "Uncommitted work".
-10. **Phase C steps 2 and 3, then Phase B, then Phase C steps 4 to 8** —
-    not started. No lexicon exists, no seed chosen, no dataset generated,
-    no locator code written.
+9. **The 2026-11-13 Phase C step 1 amendment** — **committed** as
+   `da0edc1`. Four approved conflict resolutions. They change **no
+   existing approved methodology**, and they **formally specify** the
+   sensitivity methodology, the safeguard's scope over it, the locator
+   extraction boundary and the pairing policy, which the contract had
+   left unspecified. See section 2.14.
+10. **Phase C step 2** — **committed** as `b0988f7`: the locator lexicon
+    and alias table are frozen and versioned, with the combined
+    fingerprint `015998a5…`. See section 2.15.
+11. **The two amendments step 3 required** — **committed** as `1671719`,
+    the asymmetric edit-distance step, after two generated actions were
+    measured resolving to frozen values; and `788e8bb`, the versioned
+    generator vocabulary. Each preceded the code depending on it.
+12. **Phase C step 3** — **committed**, sub-steps 3a to 3f, ending at
+    `130950e`. The locator rule, its routing, the versioned generator
+    vocabulary, the ICC and design-effect estimator, the cluster bootstrap
+    and the revised round's grid, gates, figures and re-cut. See section
+    2.16.
+13. **Phase B, then Phase C steps 4 to 8** — not started. **No seed is
+    chosen and no dataset is generated.** B1 is the pre-registration and
+    contains no value; B2 executes the draw under its own authorization.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
@@ -2423,12 +2565,12 @@ load-bearing rules, in brief:
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
 6. **Start from "The exact next step" in section 6.** The immediate
-   action is **not code**: it is presenting the uncommitted **Phase C
-   step 1** documentation diff for approval. That commit does **not**
-   pre-register the seed-selection method; commit **B1**, after Phase C
-   steps 1 to 3, does. Section 2.14 records what step 1 resolved, and
-   section 5's "Uncommitted work" explains what is in the tree and why it
-   must not be discarded.
+   action is **Phase B commit B1**, on its own explicit authorization.
+   Phase C steps 1 to 3 are complete. B1 commits the finalized
+   seed-selection method and every structural assertion and **contains no
+   drawn value**; it is the pre-registration. B2 then executes the draw,
+   under separate authorization. Until B1 exists, **no draw is permitted**
+   and nothing may be described as pre-registered.
 7. **The first gated round ran and its held-out evaluation FAILED.**
    Sections 2.9 to 2.13 record the gate's implementation, the development
    search that selected and froze `planbridge-matcher-2`, the single
@@ -2465,7 +2607,8 @@ load-bearing rules, in brief:
    - Do not commit without explicit approval, and present a complete
      diff for review first — the user reviews documentation diffs in full
      before approving a commit. Do not push without explicit approval
-     either; **19 commits are currently unpushed by choice**.
+     either; **33 commits were unpushed by choice on 2026-11-15**, and
+     that count is read from `git`, never from this file.
    - Never print the contents of `.env` or `.env.test`.
    - Never migrate, truncate, reset or write to the development database in
      a test.
