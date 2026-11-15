@@ -1,13 +1,15 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit **`130950e`** on branch `main`,
+Verified against the repository at commit **`44c0444`** on branch `main`,
 on 2026-11-15, by inspecting every file and running every test suite.
 **Test numbers below are actual run output from that verification**, not
 estimates and not carried over from an earlier session.
 
-Phase C **step 3 is complete**: sub-step 3f is committed, and with it the
-whole locator-rule step. The next action is **Phase B**, which needs its
-own authorization. See "The exact next step" in section 6.
+Phase C **step 3 is complete** and **Phase B commit B1 is committed**, so
+the seed-selection method and every structural assertion are
+pre-registered and fixed. The next action is **commit B2**, the draw,
+which needs its own explicit authorization. **No seed value exists in any
+committed file.** See "The exact next step" in section 6.
 
 The working tree is clean apart from the three untracked investigation
 documents, which are deliberately not tracked.
@@ -749,10 +751,13 @@ one step 4 generates. It follows that any later change to the generator
 invalidates the Stage A record and requires **re-validation of the same
 pre-declared pairs**, never a re-draw.
 
-**The seed-selection method is drafted, not yet pre-registered.** Its
-wording sits in the contract, section 5, under "Phase B1 pre-registration
-draft" → "Seed selection method", and it becomes the pre-registration only
-when committed as **B1**, after Phase C steps 1 to 3. The content: the nine-digit range `100000000–999999999`,
+**The seed-selection method is pre-registered**, by commit **B1**,
+`44c0444`, on 2026-11-15. Its wording sits in the contract, section 5,
+under "Phase B1 pre-registration" → "Seed selection method". It is now
+fixed: a change to the method, the range, the exclusions, the candidate
+count or any structural assertion is an amendment to a pre-registration,
+governed by the failure policy rather than by ordinary editing. The
+content: the nine-digit range `100000000–999999999`,
 structurally disjoint from the date-like seed family; the retained
 exclusions of `20261103` and `20261104`; a minimum separation of
 `abs(D − H) >= 1000`, which guards against a real collision — with
@@ -1882,10 +1887,12 @@ investigations.
 - **`vocabulary-v1` must not be edited either**, for the same reason: the
   recorded dataset hashes and development figures reproduce only under it.
   See section 2.16.
-- **The Phase B1 pre-registration draft is untouched**, and remains
-  approved draft wording that becomes the pre-registration only at commit
-  **B1**, after Phase C steps 1 to 3. **No draw may occur until B1
-  exists.** No seed value appears in any committed file.
+- **The Phase B1 pre-registration is committed**, `44c0444`. The method
+  and every structural assertion are now fixed, and the draw is permitted
+  **only under commit B2, on its own explicit authorization**. **No seed
+  value appears in any committed file**, verified by grepping the whole
+  contract for any nine-digit integer: the only matches are the range
+  bounds and the span.
 - **No dataset was generated or modified** and no seed was drawn. The
   existing test suite regenerates both gated splits in memory for hash
   and leakage checks, which the contract sanctions as regression and
@@ -1973,21 +1980,20 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS PHASE B**, on its own explicit authorization.
-> Phase C steps 1 to 3 are complete and committed, ending at `130950e`.
-> See section 2.16 for what each sub-step did.
+> **THE NEXT ACTION IS PHASE B COMMIT B2**, on its own explicit
+> authorization. Phase C steps 1 to 3 are complete and committed, ending
+> at `130950e`, and the Stage B out-of-lexicon assertion followed at
+> `85012ef`. See section 2.16 for what each sub-step did.
 >
-> **Phase B is two separately authorized commits, in order.**
+> **B1 is committed**, `44c0444`. It registered the seed-selection
+> *method* and the full set of structural assertions, carrying one
+> correction the step 1 to 3 work showed to be necessary — the Group 3
+> row's realized figure of 15 in place of an expected 21. **That commit
+> is the pre-registration**, and it contains **no drawn value**.
 >
-> **B1** commits the finalized seed-selection *method* and the full set of
-> structural assertions, unchanged from the Phase B1 draft except for any
-> correction the step 1 to 3 work showed to be necessary. **That commit
-> *is* the pre-registration**, and it **contains no drawn value**. Until
-> it exists, no draw may occur and nothing may describe the method, the
-> range, the exclusions, the candidate count or any assertion as
-> pre-registered.
->
-> **B2** then executes the draw, in a single invocation, and records the
+> **B2 is the next action, and it needs its own explicit
+> authorization.** It executes the draw, in a single invocation, and
+> records the
 > values with their verbatim output: all ten ordered candidate pairs in
 > draw order, each pair's assertion-by-assertion result, the exact
 > rejection reason for every rejected pair, and the selected **D** and
@@ -2027,9 +2033,9 @@ the **matcher evaluation criteria** it will be judged by — gates G1 to G5
 and the P1 to P6 selection preferences, revised by the 2026-11-09
 amendment and **committed in `e1be0b4`** — are pre-registered. That is the
 only thing "pre-registered" refers to in this sentence. It does **not**
-refer to the **seed-selection method or its structural assertions**, which
-are approved draft wording and become pre-registered only at commit
-**B1**, after Phase C steps 1 to 3. What remains is implementation in the
+refer to the **seed-selection method or its structural assertions**,
+which were approved draft wording until commit **B1**, `44c0444`,
+registered them on 2026-11-15. What remains is implementation in the
 order the contract's protocol fixes. Nothing below may be reordered to get a
 result sooner:
 
@@ -2055,8 +2061,8 @@ result sooner:
 8. **The 2026-11-10 Phase A amendment** — **committed** as `727be14`. It
    carries the custody rules, the seed-authority clarification and the
    revised phase order as binding, and the seed-selection method as
-   **approved draft wording that is not yet pre-registered**. The
-   pre-registration is the later **B1** commit.
+   approved draft wording only. **The pre-registration is the later B1
+   commit**, `44c0444`.
 9. **The 2026-11-13 Phase C step 1 amendment** — **committed** as
    `da0edc1`. Four approved conflict resolutions. They change **no
    existing approved methodology**, and they **formally specify** the
@@ -2565,12 +2571,11 @@ load-bearing rules, in brief:
    No new dependency, no database change, no architectural change without
    explicit approval. `requirements.txt` is a complete freeze.
 6. **Start from "The exact next step" in section 6.** The immediate
-   action is **Phase B commit B1**, on its own explicit authorization.
-   Phase C steps 1 to 3 are complete. B1 commits the finalized
-   seed-selection method and every structural assertion and **contains no
-   drawn value**; it is the pre-registration. B2 then executes the draw,
-   under separate authorization. Until B1 exists, **no draw is permitted**
-   and nothing may be described as pre-registered.
+   action is **Phase B commit B2**, on its own explicit authorization.
+   Phase C steps 1 to 3 are complete, and **B1 is committed**, `44c0444`,
+   so the method and every structural assertion are pre-registered and
+   fixed. B2 executes the draw and records the values with their verbatim
+   output. **No seed value exists yet in any committed file.**
 7. **The first gated round ran and its held-out evaluation FAILED.**
    Sections 2.9 to 2.13 record the gate's implementation, the development
    search that selected and froze `planbridge-matcher-2`, the single
@@ -2594,9 +2599,11 @@ load-bearing rules, in brief:
    `secrets.randbelow` procedure, not chosen by anyone. Neither a session
    nor the user hand-picks them — that is the point of pre-registering a
    CSPRNG draw, and hand-picking would void the pre-registration. **B1
-   must contain no seed value**, and B2 must not run before B1 is
-   committed. Until B1 is committed, the method is an approved draft and
-   **no draw is permitted** — do not describe it as pre-registered.
+   contained no seed value** and is committed as `44c0444`, so the draw is
+   now permitted — but **only under B2 and only on explicit
+   authorization**. A general instruction to proceed is not that
+   authorization: the draw fixes D and H permanently, and H is spent the
+   moment its split's generation begins.
 9. **Working practices this project expects:**
    - Update the contract **before** implementing a changed policy, in its
      own commit.
