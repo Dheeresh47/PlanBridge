@@ -2776,28 +2776,30 @@ of "halt" is softer than intended:
 
 The permitted response is to stop, record, and seek an amendment.
 
-### Phase B1 pre-registration draft — approved wording, not yet pre-registered
+### Phase B1 pre-registration — registered by this commit
 
-**Status, stated once and binding on every subsection below.** Nothing in
-this section is pre-registered yet.
+**Status, stated once and binding on every subsection below.** This
+section **is the pre-registration**, registered by this commit, which is
+commit **B1**. It was approved draft wording until this commit existed.
 
 | | |
 |---|---|
-**What the Phase A commit does with this section** | commits it as the **approved draft wording** of the seed-selection method and its structural assertions. Approval of the wording is not registration of the method. |
-**What makes it pre-registered** | its commit as **B1**, unchanged except for any correction the Phase C step 1–3 work shows to be necessary, after the generator is final and committed. |
-**Until commit B1 exists** | **no draw may occur**, no candidate pair may be drawn or evaluated, and no statement anywhere may describe the method, the range, the exclusions, the candidate count or any assertion as pre-registered. |
-**If step 1–3 work requires a change** | amend this draft and register the amended text at B1. A change made *after* B1 is an amendment to a pre-registration and is governed by the failure policy, not by this note. |
+**What this commit does** | registers the seed-selection method, its range, its exclusions, its candidate count and the full set of structural assertions below. From here they are fixed, and a change to any of them is an amendment to a pre-registration, governed by the failure policy. |
+**What this commit does not contain** | **any drawn seed value.** D and H do not appear here and are recorded separately, by commit **B2**, with their verbatim execution output. |
+**What it permits** | the draw, under commit **B2**, which needs its own explicit authorization. Registration permits the procedure; it does not run it. |
+**The one correction carried from Phase C steps 1 to 3** | the Group 3 row's stated expectation, which measurement contradicted. See "Structural assertions, frozen by this commit" below. No range, exclusion, separation rule, candidate count or assertion changed. |
 
-The wording is settled here, ahead of B1, deliberately: fixing the method
-while no seed value and no final generator exist is what keeps the method
-from being shaped around either. The dates below record when each piece of
-wording was agreed, **not** a registration date.
+The wording was settled ahead of this commit deliberately: fixing the
+method while no seed value and no final generator existed is what keeps
+the method from having been shaped around either. The dates in the
+subsections below record when each piece of wording was agreed; this
+commit is the registration date.
 
 #### Seed selection method
 
-**Drafted 2026-11-10; becomes pre-registered when committed as B1.** This
-subsection contains **no drawn seed value**, by design: it is the intended
-content of commit **B1**, and the values are recorded separately in **B2**.
+**Drafted 2026-11-10; pre-registered by commit B1.** This subsection
+contains **no drawn seed value**, by design: it is the content of commit
+**B1**, and the values are recorded separately in **B2**.
 
 **Range and exclusions.**
 
@@ -2867,13 +2869,13 @@ recorded with its exact rejection reason. The procedure forbids:
 until a separately documented amendment is agreed. Exhaustion is an
 outcome to be reported, not a reason to continue drawing.
 
-#### Structural assertions, to be frozen at B1
+#### Structural assertions, frozen by this commit
 
 Every assertion a candidate pair is judged against is listed here. The
-list is **frozen by the B1 commit**, before any draw; until then it is the
-approved draft of that list. **None may be weakened, removed or reinterpreted to make a pair
-pass.** They are grouped by what each actually depends on, because that
-determines when it can be evaluated at all.
+list is **frozen by this commit, before any draw**. **None may be
+weakened, removed or reinterpreted to make a pair pass.** They are
+grouped by what each actually depends on, because that determines when it
+can be evaluated at all.
 
 **Group 1 — properties of the drawn numbers.** Evaluable at draw time,
 requiring no data:
@@ -2904,7 +2906,7 @@ the only listed assertion that can actually reject a pair on the data:
 
 | Assertion | How it is evaluated |
 |---|---|
-`blind_spot_reports > 0` | `origin_counts.blind_spot_reports != 0` — cross-project reports naming the destination project, where that project has an identifier. Expected to be roughly 21 at these parameters, so failure is improbable but possible |
+`blind_spot_reports > 0` | `origin_counts.blind_spot_reports != 0` — cross-project reports naming the destination project, where that project has an identifier. **Realized at 15** on the first gated split at these parameters, not the roughly 21 that the 15 per cent share alone suggests: 20 per cent of projects carry no identifier, so those reports fall back to naming nothing, and the figure of record is the realized one. The assertion stays `> 0` and is not a target, so failure remains improbable but possible |
 
 **Group 4 — evaluable only after the held-out split exists.** These are
 agreed requirements of the amendment, deferred to **Stage B** at step 7
@@ -2922,7 +2924,7 @@ yet.
 
 #### Staged structural validation
 
-**Drafted 2026-11-10; registered at B1.** Validation happens in two
+**Drafted 2026-11-10; registered by commit B1.** Validation happens in two
 stages, because the
 assertions do not all become evaluable at the same moment and held-out
 isolation must survive the difference.
