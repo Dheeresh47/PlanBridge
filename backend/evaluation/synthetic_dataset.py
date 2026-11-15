@@ -481,6 +481,20 @@ class SyntheticReport:
     #: independently of `app.origin`, so comparing the two is a real
     #: check rather than a restatement.
     expected_state: str
+    #: The single uniform draw this report consumed, retained so that a
+    #: sensitivity scenario can re-cut the blind-spot band exactly.
+    #:
+    #: The generator consumes one draw per report unconditionally, before
+    #: any branch, so storing it adds no randomness and moves no generated
+    #: row. It is deliberately **absent from `dataset_hash`**, which
+    #: enumerates its fields explicitly: a recorded hash describes the data
+    #: a split generated, and this is the draw that produced it rather
+    #: than data in its own right. The recorded hashes `f17dc78f…` and
+    #: `fa600e4d…` are therefore unmoved by this field.
+    #:
+    #: Defaulted so that a report built without one is still valid; the
+    #: generator always supplies it.
+    origin_draw: float = 0.0
 
 
 @dataclass(frozen=True)

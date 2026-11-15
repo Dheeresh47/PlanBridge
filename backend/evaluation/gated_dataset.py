@@ -26,6 +26,8 @@ from evaluation.synthetic_dataset import (
     CROSS_PROJECT,
     GATED_DEVELOPMENT,
     GATED_HELD_OUT,
+    LOCATOR_DEVELOPMENT,
+    LOCATOR_HELD_OUT,
     SPLIT_PARTITIONS,
     SPLIT_SEEDS,
     DatasetValidationError,
@@ -164,14 +166,27 @@ def origin_true(kind: str) -> bool:
     return kind != CROSS_PROJECT
 
 
+#: Every split carrying a report layer. The two `locator_*` splits belong
+#: to the round the 2026-11-09 amendment governs: they are declared here so
+#: the revised search can name them, and they carry **no seed** until
+#: commit B2 draws one, so `generate_dataset` refuses them with an error
+#: naming B2. Nothing in this module can generate them.
+GATED_SPLITS = (
+    GATED_DEVELOPMENT,
+    GATED_HELD_OUT,
+    LOCATOR_DEVELOPMENT,
+    LOCATOR_HELD_OUT,
+)
+
+
 def generate_gated_dataset(
     split: str = GATED_DEVELOPMENT,
 ) -> SyntheticDataset:
     """A gated split: the ungated dataset plus its report layer."""
-    if split not in (GATED_DEVELOPMENT, GATED_HELD_OUT):
+    if split not in GATED_SPLITS:
         raise ValueError(
-            f"{split!r} is not a gated split; expected "
-            f"{GATED_DEVELOPMENT!r} or {GATED_HELD_OUT!r}."
+            f"{split!r} is not a gated split; expected one of "
+            f"{list(GATED_SPLITS)}."
         )
 
     base = generate_dataset(
@@ -280,6 +295,7 @@ def generate_gated_dataset(
                 reported_project_id=reported,
                 evidence_kind=evidence_kind,
                 expected_state=expected_state(reported, own_code),
+                origin_draw=draw,
             )
         )
         events.append(replace(event, report_id=report_id))
@@ -413,6 +429,22 @@ def validate_gated_dataset(dataset: SyntheticDataset) -> None:
 def gated_development_dataset() -> SyntheticDataset:
     """The gated development split, generated and validated."""
     dataset = generate_gated_dataset(GATED_DEVELOPMENT)
+    validate_dataset(dataset)
+    validate_gated_dataset(dataset)
+    return dataset
+
+
+def locator_development_dataset() -> SyntheticDataset:
+    """
+    The revised round's development split, generated and validated.
+
+    Its seed is **D**, which commit B2 draws and records. Until then
+    `generate_dataset` refuses this split with an error naming B2, so
+    calling this raises rather than generating anything. That refusal is
+    deliberate: it is what keeps step 3's code unable to produce a
+    dataset.
+    """
+    dataset = generate_gated_dataset(LOCATOR_DEVELOPMENT)
     validate_dataset(dataset)
     validate_gated_dataset(dataset)
     return dataset
