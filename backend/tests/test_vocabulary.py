@@ -295,23 +295,43 @@ def test_the_new_splits_are_declared(split, partition):
 
 
 @pytest.mark.parametrize("split", [LOCATOR_DEVELOPMENT, LOCATOR_HELD_OUT])
-def test_the_new_splits_have_no_seed(split):
-    # D and H are drawn and recorded by commit B2, which has not run.
-    assert split not in SPLIT_SEEDS
+def test_the_new_splits_seed_state(split):
+    # Updated after commit B2 drew D and H. D is recorded in SPLIT_SEEDS,
+    # because step 4 regenerates the development split from it. H is
+    # recorded as a value but deliberately kept OUT of SPLIT_SEEDS: a seed
+    # there is one any caller may generate from, and generating the
+    # held-out split spends H irreversibly.
+    if split == LOCATOR_DEVELOPMENT:
+        assert split in SPLIT_SEEDS
+    else:
+        assert split not in SPLIT_SEEDS
 
 
-@pytest.mark.parametrize("split", [LOCATOR_DEVELOPMENT, LOCATOR_HELD_OUT])
-def test_generating_a_seedless_split_is_refused(split):
-    # Refused rather than defaulted. Substituting a seed would be exactly
-    # the hand-picked value the pre-registration exists to prevent, and
-    # this refusal is what stops step 3's code generating anything.
-    with pytest.raises(ValueError, match="No seed is recorded for split"):
-        generate_dataset(split)
+def test_the_development_split_generates_from_its_recorded_seed():
+    from evaluation.synthetic_dataset import LOCATOR_DEVELOPMENT_SEED
+
+    assert SPLIT_SEEDS[LOCATOR_DEVELOPMENT] == LOCATOR_DEVELOPMENT_SEED
 
 
-def test_the_refusal_names_the_commit_that_draws_the_seed():
-    with pytest.raises(ValueError, match="commit B2"):
-        generate_dataset(LOCATOR_DEVELOPMENT)
+def test_generating_the_held_out_split_is_refused():
+    # The refusal that replaced the pre-B2 one. It no longer names B2,
+    # which has run; it names the consequence instead, because that is
+    # what a caller needs to know.
+    with pytest.raises(ValueError, match="spends H irreversibly"):
+        generate_dataset(LOCATOR_HELD_OUT)
+
+
+def test_the_two_refusals_are_distinguishable():
+    # A split with no recorded seed still names commit B2, so a future
+    # split registered without one reads differently from the held-out
+    # split, whose seed exists but whose generation is withheld.
+    import evaluation.synthetic_dataset as module
+
+    source = module.generate_dataset.__code__.co_consts
+    messages = [item for item in source if isinstance(item, str)]
+
+    assert any("recorded by commit B2" in item for item in messages)
+    assert any("spends H irreversibly" in item for item in messages)
 
 
 def test_an_unknown_split_is_still_an_unknown_split():

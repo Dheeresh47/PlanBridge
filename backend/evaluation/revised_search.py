@@ -541,6 +541,16 @@ def build_report(
     # module never reaches for a dataset.
     from evaluation.held_out import dataset_hash
 
+    if dataset.validation_only:
+        raise RevisedSearchError(
+            f"Split {dataset.split!r} was generated under Stage A's "
+            "validation-only seed override, which "
+            "'does not constitute an evaluation': no matcher is run over "
+            "it, no metric is computed from it, no configuration is "
+            "compared on it and no parameter is tuned from it. Step 4 "
+            "regenerates from the committed seed."
+        )
+
     registry = locator_registry()
     numpy_version = numpy.__version__
     cache = build_evidence_cache(dataset)

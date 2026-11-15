@@ -2615,10 +2615,33 @@ abstention is measured against a scheme it can read no part of.
 
 **New split identities.** The round uses two new splits, carrying
 `vocabulary-v2`, partition A for development and partition B for held-out,
-under the seeds **D** and **H**. **No seed is recorded for either until
-commit B2**, and generation must refuse a split whose seed is not
-recorded, with an error naming B2 rather than a default. That refusal is
-what keeps step 3's implementation from being able to generate anything.
+under the seeds **D** and **H**.
+
+**Recorded by commit B2, 2026-11-15:**
+
+| Seed | Value | Split |
+|---|---|---|
+**D** | `173816561` | `locator_development`, partition A |
+**H** | `611310571` | `locator_held_out`, partition B |
+
+They were drawn by `secrets.randbelow` as candidate pair 1 of 10, the
+first to pass Stage A, under the method commit B1 pre-registered before
+any value existed. **No person chose them.** The verbatim execution
+record, every assertion result, and the four conditions under which Stage
+A's validation-only generation was permitted are in
+`docs/phase-b2-seed-draw.md`, which is written once and never edited.
+
+The Stage A validation-only development split hashed
+`cd5a7c48f47ac577095d7c863adec1fd8e540f49c1401274038309981c14283f`. Step 4
+regenerates that split from **D** and confirms the hash matches; a
+mismatch means the generator changed after Phase B and **halts the
+round**.
+
+**H has not been generated.** It is spent the moment its generation
+begins, and that may not happen before step 6 has completed. Before
+commit B2 existed, generation refused both splits with an error naming B2
+rather than defaulting a seed, which is what kept step 3's implementation
+from being able to generate anything.
 
 **The leakage assertions bind the new splits as they bound the old**, all
 four of them: no shared project, no shared normalized activity name, no
@@ -2728,6 +2751,53 @@ run completes, not when a result is produced — at the start of generation.
 The rule is deliberately early, because the alternative invites arguing
 after the fact that a seed whose data was generated but not fully used
 remains "unused".
+
+#### An incidental generation under H, and the decision taken on it
+
+**Recorded 2026-11-15. This is the record of one event and a decision the
+user took about it. It changes no rule: the wording above is unaltered,
+and any further generation under H spends it.**
+
+What happened, stated without mitigation. Commit B2 recorded both drawn
+seeds in the generator's `SPLIT_SEEDS`, which made `locator_held_out`
+generatable by any caller. Two tests still asserted the pre-B2 behaviour,
+that both new splits refuse to generate. One of them therefore called
+`generate_gated_dataset(LOCATOR_HELD_OUT)` expecting a refusal, received
+a dataset instead, and failed. **Generation under H began**, which by the
+rule above is the moment H is spent.
+
+What that generation did and did not do, as a matter of fact rather than
+of argument:
+
+| | |
+|---|---|
+Where it ran | in memory, inside a test asserting a refusal |
+What became of the dataset | discarded when the test failed |
+Hash computed or recorded | **no** |
+Matcher run, metric computed, outcome distribution read | **no** |
+Anything about it inspected, reported or committed | **no** |
+
+**The decision: H stands.** The user decided that this generation does not
+spend H, on the ground that nothing about the split was observed — no
+hash, no metric, no performance information of any kind — so the
+isolation the held-out protocol protects is intact. The decision is the
+user's and is recorded as theirs.
+
+**What this is not.** It is not a precedent, not a reinterpretation of
+"begins", and not a general exception for generation that is later judged
+harmless. The rule's purpose is to foreclose exactly that argument, and
+a second such event would not be decided by pointing at this one. The
+honest reading of this entry is that the rule was broken by an
+implementation error, the breach exposed nothing, and the user chose not
+to spend a seed over it.
+
+**What prevents a recurrence.** `LOCATOR_HELD_OUT_SEED` is recorded as a
+value but **kept out of `SPLIT_SEEDS`**, so no ordinary call can generate
+that split: a seed in `SPLIT_SEEDS` is one any caller may generate from,
+and for an irreversible generation that is the wrong default. The
+authorized step must name the seed explicitly. Generation now refuses
+with an error naming the consequence — that it spends H irreversibly —
+rather than naming commit B2, which has run.
 
 **If Stage B fails, the generated held-out dataset is quarantined.** It is
 not deleted and not reused:

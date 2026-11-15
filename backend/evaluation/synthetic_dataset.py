@@ -56,17 +56,48 @@ GATED_DEVELOPMENT_SEED = 20261103
 GATED_HELD_OUT_SEED = 20261104
 
 #: The splits of the round the locator rule governs. Their seeds are **D**
-#: and **H**, which commit B2 draws and records; neither appears in
-#: SPLIT_SEEDS below, so generation refuses them until it does.
+#: and **H**, drawn and recorded by commit B2 on 2026-11-15 under the
+#: method commit B1 pre-registered.
 LOCATOR_DEVELOPMENT = "locator_development"
 LOCATOR_HELD_OUT = "locator_held_out"
+
+#: **D**, the development seed. Drawn by `secrets.randbelow` as candidate
+#: pair 1 of 10, the first to pass Stage A. Chosen by no person. See
+#: `docs/phase-b2-seed-draw.md` for the verbatim execution record.
+LOCATOR_DEVELOPMENT_SEED = 173816561
+
+#: **H**, the held-out seed, from the same candidate pair.
+#:
+#: **H is spent the moment held-out dataset generation begins** — not when
+#: a run completes, not when a result is produced. Held-out generation may
+#: not begin before Phase C step 6 has completed, which is the freeze
+#: point.
+#:
+#: It is therefore recorded here as a value and **deliberately kept out of
+#: `SPLIT_SEEDS`**, so that no ordinary call can generate that split. A
+#: seed in `SPLIT_SEEDS` is one any caller may generate from, and for a
+#: held-out split whose generation is irreversible that is the wrong
+#: default: an incidental call — a test, a helper, a fixture — would spend
+#: H without anyone deciding to. Generating it requires naming this
+#: constant explicitly at the authorized step.
+LOCATOR_HELD_OUT_SEED = 611310571
 
 SPLIT_SEEDS: Mapping[str, int] = {
     DEVELOPMENT: DEVELOPMENT_SEED,
     HELD_OUT: HELD_OUT_SEED,
     GATED_DEVELOPMENT: GATED_DEVELOPMENT_SEED,
     GATED_HELD_OUT: GATED_HELD_OUT_SEED,
+    LOCATOR_DEVELOPMENT: LOCATOR_DEVELOPMENT_SEED,
+    # LOCATOR_HELD_OUT is absent on purpose. See LOCATOR_HELD_OUT_SEED.
 }
+
+#: The hash the Stage A validation-only generation recorded for the
+#: development split under **D**. Step 4 regenerates that split from the
+#: committed seed and **confirms its hash equals this value**; a mismatch
+#: means the generator changed after Phase B and halts the round.
+STAGE_A_DEVELOPMENT_HASH = (
+    "cd5a7c48f47ac577095d7c863adec1fd8e540f49c1401274038309981c14283f"
+)
 
 SPLIT_PARTITIONS: Mapping[str, str] = {
     DEVELOPMENT: PARTITION_A,
@@ -526,6 +557,17 @@ class SyntheticDataset:
     #: Empty for an ungated split, which has no report layer.
     reports: tuple[SyntheticReport, ...] = ()
     origin_counts: OriginCounts | None = None
+    #: True for a split generated under Stage A's validation-only seed
+    #: override.
+    #:
+    #: It travels with the dataset so that an artifact cannot be mistaken
+    #: for one of the evaluation's own, which is the fourth of the four
+    #: conditions the contract attaches to validation-only generation. A
+    #: validation-only split answers the Stage A assertions and nothing
+    #: else: no matcher is run over it, no metric is computed from it, no
+    #: configuration is compared on it and no parameter is tuned from it.
+    #: The evaluation refuses to measure one.
+    validation_only: bool = False
 
     def reports_by_event(self) -> Mapping[UUID, SyntheticReport]:
         return {report.event_id: report for report in self.reports}
@@ -649,12 +691,24 @@ def _transform(
     raise ValueError(f"Unknown transformation {kind!r}.")
 
 
+#: The only split a validation-only seed override may generate.
+#:
+#: Stage A's Group 2 and Group 3 assertions are evaluated by generating a
+#: development split under a candidate seed, which the contract permits as
+#: **validation-only** under four stated conditions. It permits no
+#: held-out equivalent: "**No validation-only held-out generation is
+#: permitted, at any stage, for any purpose.**" That prohibition is
+#: enforced here rather than trusted to a caller.
+VALIDATION_OVERRIDE_SPLIT = LOCATOR_DEVELOPMENT
+
+
 def generate_dataset(
     split: str = DEVELOPMENT,
     projects: int = MIN_PROJECTS,
     activities_per_project: int = MIN_ACTIVITIES // MIN_PROJECTS,
     positives_per_project: int = MIN_POSITIVES // MIN_PROJECTS,
     negatives_per_project: int = MIN_NEGATIVES // MIN_PROJECTS,
+    validation_seed: int | None = None,
 ) -> SyntheticDataset:
     """
     Generate one split deterministically from its own recorded seed.
@@ -662,11 +716,61 @@ def generate_dataset(
     The split determines both the seed and the vocabulary partition, so a
     dataset cannot be generated from one split's seed over the other's
     vocabulary.
+
+    `validation_seed` is the **validation-only** override Stage A needs,
+    and nothing else may use it. A candidate seed has to produce a
+    development split before its Group 2 and Group 3 assertions can be
+    evaluated, and at that moment no seed is recorded. Three guards keep
+    it from becoming a general escape hatch:
+
+    - it is refused for every split but `locator_development`, so no
+      held-out split can be generated under it at any stage, for any
+      purpose;
+    - it is refused where a seed **is** already recorded, so it can never
+      silently displace a committed seed; and
+    - the dataset it produces is labelled `validation_only=True`, which
+      travels with the dataset and which the evaluation refuses to
+      measure.
+
+    Everything else is unchanged: the same stream, the same partition, the
+    same vocabulary. A validation-only split generated under the seed that
+    is later recorded is byte-identical to the recorded one, which is what
+    lets step 4 check its hash against Stage A's.
     """
     if split not in SPLIT_PARTITIONS:
         raise ValueError(f"Unknown split {split!r}.")
 
-    if split not in SPLIT_SEEDS:
+    if validation_seed is not None:
+        if split != VALIDATION_OVERRIDE_SPLIT:
+            raise ValueError(
+                f"A validation-only seed may generate only "
+                f"{VALIDATION_OVERRIDE_SPLIT!r}; got {split!r}. No "
+                "validation-only held-out generation is permitted, at any "
+                "stage, for any purpose."
+            )
+
+        if split in SPLIT_SEEDS:
+            raise ValueError(
+                f"Split {split!r} already has a recorded seed, so a "
+                "validation-only override must not be supplied for it. "
+                "Generate it from the committed seed instead."
+            )
+
+    if validation_seed is None and split not in SPLIT_SEEDS:
+        if split == LOCATOR_HELD_OUT:
+            # H is recorded, but held-out generation is irreversible: the
+            # seed is spent the moment generation begins. It is therefore
+            # not in SPLIT_SEEDS, so no incidental call can start it, and
+            # the authorized step must name the seed explicitly.
+            raise ValueError(
+                f"Split {split!r} has a recorded seed, H, but it is "
+                "deliberately absent from SPLIT_SEEDS: generating it "
+                "spends H irreversibly, and that may not begin before "
+                "Phase C step 6 has completed. The authorized step passes "
+                "LOCATOR_HELD_OUT_SEED explicitly as `held_out_seed`; no "
+                "ordinary call may generate this split."
+            )
+
         # A known split whose seed has not been drawn. Refused rather than
         # defaulted: the seed is selected and recorded by commit B2, and
         # generating under a substitute would be exactly the hand-picked
@@ -677,7 +781,11 @@ def generate_dataset(
             "cannot default or substitute one."
         )
 
-    seed = SPLIT_SEEDS[split]
+    seed = (
+        validation_seed
+        if validation_seed is not None
+        else SPLIT_SEEDS[split]
+    )
     partition = SPLIT_PARTITIONS[split]
     vocabulary = vocabulary_for(split)
     rng = Generator(PCG64(seed))
@@ -861,6 +969,7 @@ def generate_dataset(
         projects=tuple(built_projects),
         events=tuple(events),
         counts=_count(tuple(built_projects), tuple(events)),
+        validation_only=validation_seed is not None,
     )
 
 

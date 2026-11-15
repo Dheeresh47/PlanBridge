@@ -181,8 +181,18 @@ GATED_SPLITS = (
 
 def generate_gated_dataset(
     split: str = GATED_DEVELOPMENT,
+    validation_seed: int | None = None,
 ) -> SyntheticDataset:
-    """A gated split: the ungated dataset plus its report layer."""
+    """
+    A gated split: the ungated dataset plus its report layer.
+
+    `validation_seed` is Stage A's validation-only override, refused by
+    `generate_dataset` for every split but `locator_development` and for
+    any split whose seed is already recorded. The origin-evidence stream
+    is offset from whichever seed is in force, so a validation-only split
+    is byte-identical to the recorded split generated under the same
+    value.
+    """
     if split not in GATED_SPLITS:
         raise ValueError(
             f"{split!r} is not a gated split; expected one of "
@@ -195,9 +205,10 @@ def generate_gated_dataset(
         activities_per_project=GATED_ACTIVITIES_PER_PROJECT,
         positives_per_project=GATED_POSITIVES_PER_PROJECT,
         negatives_per_project=GATED_NEGATIVES_PER_PROJECT,
+        validation_seed=validation_seed,
     )
 
-    rng = Generator(PCG64(SPLIT_SEEDS[split] + ORIGIN_STREAM_OFFSET))
+    rng = Generator(PCG64(base.seed + ORIGIN_STREAM_OFFSET))
     partition = SPLIT_PARTITIONS[split]
 
     coded_count = int(PROJECT_IDENTIFIER_SHARE * len(base.projects))

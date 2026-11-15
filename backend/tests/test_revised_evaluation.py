@@ -131,7 +131,6 @@ from evaluation.revised_eligibility import (
 from evaluation.revised_search import (
     evaluate_configuration,
     mechanism_breakdown,
-    run_revised_development_search,
     select,
 )
 from evaluation.sensitivity import (
@@ -1213,26 +1212,70 @@ class TestTheReportLayerAddition:
                 assert report.evidence_kind == ORIGIN_NO_CODE
 
 
-class TestTheRoundCannotGenerateAnything:
+class TestWhatTheRoundMayGenerate:
+    """
+    Updated after commit B2 recorded D and H.
+
+    Before B2 both splits refused generation with an error naming that
+    commit. Now the development split generates from its recorded seed —
+    which step 4 requires — while **the held-out split still refuses**,
+    and must, because generating it spends H irreversibly.
+    """
+
     def test_the_locator_splits_are_declared_as_gated_splits(self):
         assert LOCATOR_DEVELOPMENT in GATED_SPLITS
         assert LOCATOR_HELD_OUT in GATED_SPLITS
 
-    def test_generating_the_development_split_refuses_and_names_b2(self):
-        with pytest.raises(ValueError, match="B2"):
-            locator_development_dataset()
+    def test_the_held_out_split_still_refuses_to_generate(self):
+        """
+        The guard that matters most in this file.
 
-    def test_generating_the_held_out_split_refuses_and_names_b2(self):
-        with pytest.raises(ValueError, match="B2"):
+        H is recorded but kept out of `SPLIT_SEEDS`, so no incidental
+        call — a test, a fixture, a helper — can start a generation that
+        spends it. Only a call naming the seed explicitly, at the
+        authorized step, may do that.
+        """
+        with pytest.raises(ValueError, match="spends H irreversibly"):
             generate_gated_dataset(LOCATOR_HELD_OUT)
 
-    def test_the_search_itself_cannot_run(self):
+        from evaluation.synthetic_dataset import SPLIT_SEEDS
+
+        assert LOCATOR_HELD_OUT not in SPLIT_SEEDS
+
+    def test_the_development_split_generates_from_its_recorded_seed(self):
         """
-        The round is implemented and unable to produce a dataset. That is
-        the state step 3 is supposed to end in.
+        Asserted on the recorded seed rather than by generating here, so
+        this test costs nothing and cannot drift into running the search.
         """
-        with pytest.raises(ValueError, match="B2"):
-            run_revised_development_search()
+        from evaluation.synthetic_dataset import (
+            LOCATOR_DEVELOPMENT_SEED,
+            SPLIT_SEEDS,
+        )
+
+        assert SPLIT_SEEDS[LOCATOR_DEVELOPMENT] == LOCATOR_DEVELOPMENT_SEED
+        assert LOCATOR_DEVELOPMENT_SEED == 173816561
+
+    def test_the_search_is_not_invoked_by_any_test(self):
+        """
+        `run_revised_development_search` now *would* run: D is recorded
+        and the split generates. Running it is **Phase C step 5**, a
+        recorded evaluation run under its own authorization, not something
+        a test suite performs in passing — it searches 600 configurations
+        and its result would be a selection.
+
+        So this asserts that nothing calls it, rather than calling it.
+        """
+        import pathlib
+
+        # Built at runtime so this check does not match its own source.
+        needle = "run_revised_development_search" + "()"
+        callers = [
+            path.name
+            for path in pathlib.Path("tests").glob("test_*.py")
+            if needle in path.read_text(encoding="utf-8")
+        ]
+
+        assert callers == []
 
     def test_the_splits_carry_vocabulary_v2(self):
         from evaluation.synthetic_dataset import SPLIT_VOCABULARIES
