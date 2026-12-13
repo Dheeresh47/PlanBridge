@@ -3514,6 +3514,77 @@ A, held-out from partition B, under whichever seeds the run uses.
   Equivalence with the production matcher is asserted over complete
   results, not over scores alone.
 
+### Recorded held-out result, 2026-12-13
+
+**This is the outcome of the round the 2026-11-09 amendment governs. It is
+a record of a run, not a change of policy: no threshold, gate, preference,
+grid value, interval rule or matching rule in this document was altered
+before, during or after it.**
+
+- **Outcome: PASS.** Every eligibility gate, G1 to G5, held at **both**
+  ends of the human-confirmation envelope. This is the first held-out run
+  in this project to pass; the previous one, under the retired seed
+  `20261104`, failed at 0.0605 against the same limit.
+- **Configuration:** `planbridge-matcher-4`, fingerprint
+  `2d0b37345bf7c4dce3b5e0e66b1ca78e05225eab78e61410612477b37813daf0` —
+  fuzzy weight 0.30, TF-IDF 0.70, accept floor 0.70, margin 0.05,
+  candidate floor 0.10, five stored candidates, reading locator registry
+  `locator-lexicon-v1`. Frozen at step 6 before the split was generated.
+- **Split:** `locator_held_out`, partition B, `vocabulary-v2`, seed
+  **H = 611310571**, dataset hash
+  `5ae9ca9e407fb1edf791a455a9fb55ea0b3eaab934e9506aeec91e4c41bde0c8`.
+  **H is spent** and joins the retired splits.
+- **Stage B structural acceptance passed** as a mandatory gate before the
+  run, all six assertions. Both splits carry out-of-lexicon locator
+  schemes, and under `vocabulary-v2` they are unknown in **both kind and
+  value** — chainage in partition A, room numbering and drawing
+  references in B — which is the stronger test the vocabulary versioning
+  was adopted to provide. No project, normalized activity name,
+  normalized project identifier, or locator value under the same locator
+  kind is shared between the splits.
+- **Gate classification exactness:** 1.0000 (1080/1080).
+- **Pessimistic end**, where no held report is ever confirmed: 417
+  admitted events, top-1 accuracy 0.9599 (311/324), stored-candidate
+  recall 1.0000 (324/324), false-strong-match rate 0.0217 (6/277) with a
+  governing Wilson upper bound of **0.0464**, escalation 0.1636 (53/324).
+- **Optimistic end**, where every held report is confirmed correctly: 887
+  admitted events, top-1 0.9554 (664/695), recall 1.0000 (695/695), rate
+  0.0186 (11/590) with a governing bound of **0.0331**, escalation 0.1640
+  (114/695).
+- **The margin is thin, and that is part of the result.** 0.0464 against
+  a limit of 0.05 leaves 0.0036 of room on 277 claims. It is a pass on
+  the upper-bound test that the previous configuration failed, and it is
+  not a comfortable one. The 300-claim target is unmet at that end at 277
+  claims, and met at the other at 590; the target is aspirational and is
+  not a gate.
+- **The design-effect safeguard did not bind here.** The estimated design
+  effect is 1.0000 at both ends, so Wilson governs G3. It bound at the
+  optimistic end of the development run, at 1.5909; it does not on this
+  split.
+- **The locator rule caught one claim at each end**, 1 of 278 and 1 of
+  591, with abstention 0.4245 and 0.4332 and true-claim sacrifice zero at
+  both. That is more than the nothing it caught on the development split
+  and far too little to attribute this pass to it. **The pass rests on
+  the upper-bound criterion and the re-centred accept floor**, and a
+  statement that the locator rule fixed the earlier failure would not be
+  supported by either run.
+- **The blind spot is unchanged and remains undetectable.** 19
+  blind-spot reports, all 19 verified, and both blind-spot strong claims
+  at each end are false. No synthetic threshold changes this, as this
+  document has recorded from the outset.
+- **Evaluation integrity:** the run happened once; Stage B was applied
+  before it, not after; no criterion was relaxed; no cross-project
+  negative was removed; the configuration was frozen and committed before
+  the split existed; and NumPy matched the pin, so the run is
+  reproducible and was eligible to select nothing further.
+- **What this does not establish.** `planbridge-matcher-4` is not the
+  production default: `CURRENT_MATCHER_VERSION` is still
+  `planbridge-matcher-1`, and promotion is a separate, explicit decision
+  that changes what every future match is scored with. A passing held-out
+  run licenses the claim that the configuration met its pre-registered
+  criteria on data it had never seen. It does not license a claim about
+  real reports, which this project has never evaluated against.
+
 ### Recorded development selection result, 2026-10-30
 
 This is the outcome of the pre-registered development selection round. It
@@ -3657,10 +3728,22 @@ The MVP is acceptable when:
   the event, positive, negative and strong-claim counts for the development
   and held-out runs.
 
-The held-out criterion above is currently unmet and gated: the development
-selection round found no eligible configuration, so no configuration has
-been frozen and the held-out set has not been generated. The criterion is
-unchanged; see the recorded development selection result in section 5.
+**The held-out criterion is met, as of 2026-12-13.** Every clause of the
+statement that previously stood here — that no configuration had been
+frozen, that the held-out set had not been generated, and that the
+criterion was unmet — is now false. `planbridge-matcher-4` was frozen at
+Phase C step 6 and passed a single held-out run under seed **H** at step
+7, with every gate holding at both ends of the human-confirmation
+envelope. See "Recorded held-out result, 2026-12-13" in section 5 for the
+figures, the denominators and the qualifications that travel with them.
+
+The criterion itself is unchanged, and so is every threshold it reads.
+What changed is the evidence, not the bar.
+
+Two of the other criteria above remain unmet, and this result does not
+touch them: project summaries reflecting approved progress data, and API
+tests covering review, transactions and audit behaviour, because no
+approval workflow, matching persistence or HTTP surface exists yet.
 
 ### Test execution prerequisites
 
