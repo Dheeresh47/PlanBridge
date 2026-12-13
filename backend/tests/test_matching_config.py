@@ -11,6 +11,7 @@ from app.matching_config import (
     MATCHER_CONFIGS,
     MATCHER_VERSION_1,
     MATCHER_VERSION_2,
+    MATCHER_VERSION_4,
     PREPROCESSING_V1,
     SCORE_DECIMALS,
     TIE_BREAK_ORDER,
@@ -162,6 +163,9 @@ def test_registry_entries_are_append_only():
         ),
         MATCHER_VERSION_2: (
             "3531abb9325096c53ecb28212167e16ffda93ca6474cba96d1a74f58e4d27806"
+        ),
+        MATCHER_VERSION_4: (
+            "2d0b37345bf7c4dce3b5e0e66b1ca78e05225eab78e61410612477b37813daf0"
         ),
     }
 

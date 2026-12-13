@@ -1284,6 +1284,97 @@ class TestWhatTheRoundMayGenerate:
         assert SPLIT_VOCABULARIES[LOCATOR_HELD_OUT] == VOCABULARY_V2
 
 
+class TestTheFrozenRevisedConfiguration:
+    """
+    The configuration the revised search selected, frozen at step 6.
+
+    Pinned so the registry entry and the search result cannot drift apart:
+    if a later change to the dataset, the gate, the metrics or the locator
+    rule moved the selection, this fails rather than leaving a stale
+    frozen version in place.
+    """
+
+    def test_the_registry_holds_it_with_the_searched_values(self):
+        from app.matching_config import (
+            REVISED_SELECTED_MATCHER_VERSION,
+            revised_selected_matcher_config,
+        )
+
+        config = revised_selected_matcher_config()
+
+        assert config.version == REVISED_SELECTED_MATCHER_VERSION
+        assert config.fuzzy_weight == 0.30
+        assert config.tfidf_weight == 0.70
+        assert config.accept_floor == 0.70
+        assert config.margin == 0.05
+        assert config.candidate_floor == 0.10
+        assert config.stored_candidates == 5
+        assert config.provisional is False
+        assert config_fingerprint(config) == (
+            "2d0b37345bf7c4dce3b5e0e66b1ca78e05225eab78e61410612477b37813daf0"
+        )
+
+    def test_it_reads_the_frozen_locator_registry(self):
+        """
+        Unlike versions 1 and 2, this one applies the locator rule, so it
+        must declare the registry it was defined against.
+        """
+        from app.locator_lexicon import (
+            LOCATOR_REGISTRY_FINGERPRINT,
+            LOCATOR_REGISTRY_VERSION,
+        )
+        from app.matching_config import (
+            REVISED_SELECTED_MATCHER_VERSION,
+            locator_registry_for,
+        )
+
+        assert locator_registry_for(REVISED_SELECTED_MATCHER_VERSION) == (
+            LOCATOR_REGISTRY_VERSION,
+            LOCATOR_REGISTRY_FINGERPRINT,
+        )
+
+    def test_the_accept_floor_is_one_the_re_centring_added_or_kept(self):
+        """
+        0.70 is the top of the *ungated* range, so the re-centring did not
+        reach past it to select this one. Recorded because it bears on how
+        much the wider grid actually contributed: the three added floors
+        were eligible too, and the preferences did not choose them.
+        """
+        from app.matching_config import revised_selected_matcher_config
+
+        assert revised_selected_matcher_config().accept_floor in (
+            UNGATED_ACCEPT_FLOORS
+        )
+
+    def test_it_is_neither_the_default_nor_the_first_round_s_selection(self):
+        from app.matching_config import (
+            CURRENT_MATCHER_VERSION,
+            MATCHER_VERSION_1,
+            REVISED_SELECTED_MATCHER_VERSION,
+            SELECTED_MATCHER_VERSION,
+        )
+
+        # Freezing records a configuration; promoting it is separate.
+        assert CURRENT_MATCHER_VERSION == MATCHER_VERSION_1
+        assert REVISED_SELECTED_MATCHER_VERSION != CURRENT_MATCHER_VERSION
+        # The first gated round's selection is left as it was: its
+        # held-out run failed, and that constant records what failed.
+        assert REVISED_SELECTED_MATCHER_VERSION != SELECTED_MATCHER_VERSION
+        assert SELECTED_MATCHER_VERSION == MATCHER_VERSION_2
+
+    def test_it_is_not_held_out_validated(self):
+        """
+        No held-out run has happened under it. The seed exists; the split
+        does not, and generating it spends H.
+        """
+        from evaluation.synthetic_dataset import (
+            LOCATOR_HELD_OUT,
+            SPLIT_SEEDS,
+        )
+
+        assert LOCATOR_HELD_OUT not in SPLIT_SEEDS
+
+
 class TestTheMechanismDecomposition:
     def test_false_claims_are_attributed_to_their_evidence_kind(self):
         dataset = gated_development_dataset()

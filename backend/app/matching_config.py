@@ -212,12 +212,67 @@ _MATCHER_CONFIG_3 = MatcherConfig(
 )
 
 
+MATCHER_VERSION_4 = "planbridge-matcher-4"
+
+_MATCHER_CONFIG_4 = MatcherConfig(
+    version=MATCHER_VERSION_4,
+    # Selected by the revised development search over the re-centred
+    # 600-cell grid, under seed D on the `locator_development` split
+    # (dataset hash cd5a7c48...), and frozen here at Phase C step 6 before
+    # any held-out run. It satisfied gates G1 to G5 at **both** ends of the
+    # human-confirmation envelope. Not provisional: the criteria it was
+    # judged by were pre-registered before the round.
+    #
+    # It reads the frozen locator registry, so the locator-agreement rule
+    # applies. See MATCHER_LOCATOR_REGISTRIES below.
+    #
+    # Its development figures, for the record. Pessimistic end, where no
+    # held report is ever confirmed: top-1 0.9747 (308/316),
+    # stored-candidate recall 1.0000 (316/316), false-strong-match rate
+    # 0.0181 (5/276) with a governing upper bound of 0.0417 read from
+    # Wilson, escalation 0.1424 (45/316), 276 claims. Optimistic end, where
+    # every held report is confirmed correctly: top-1 0.9723 (668/687),
+    # recall 1.0000 (687/687), rate 0.0204 (12/589) with a governing bound
+    # of 0.0365, escalation 0.1601 (110/687), 589 claims.
+    #
+    # Three qualifications travel with it, and none of them is cosmetic.
+    #
+    # The optimistic bound is the **safeguard's** bound, not Wilson's: the
+    # estimated design effect there is 1.5909, above the 1.5 trigger, so
+    # the project-level cluster bootstrap's 0.0365 governs in place of
+    # Wilson's 0.0353. This is the first run in which the safeguard bound.
+    #
+    # The locator rule contributed **nothing** to this selection. Its
+    # conflict rate is 0.0000 at both ends; abstention is 0.3877 and
+    # 0.4261 and true-claim sacrifice is zero. Under `vocabulary-v2`
+    # partition A carries chainage, which the frozen lexicon can read no
+    # part of, so comparisons abstain where they would otherwise conflict.
+    # This configuration's margin over the limit rests on the re-centred
+    # accept floor and G3, not on the rule.
+    #
+    # The 300-claim target is unmet at the pessimistic end, at 276 claims,
+    # though the 100-claim hard minimum is comfortably met. The target is
+    # aspirational and is not a gate.
+    fuzzy_weight=0.30,
+    tfidf_weight=0.70,
+    candidate_floor=0.10,
+    accept_floor=0.70,
+    margin=0.05,
+    stored_candidates=5,
+    preprocessing=PREPROCESSING_V1,
+    rapidfuzz_version="3.14.6",
+    scikit_learn_version="1.9.1",
+    provisional=False,
+)
+
+
 #: Append-only. Never edit an entry; add a new version instead.
 MATCHER_CONFIGS: Mapping[str, MatcherConfig] = MappingProxyType(
     {
         MATCHER_VERSION_1: _MATCHER_CONFIG_1,
         MATCHER_VERSION_2: _MATCHER_CONFIG_2,
         MATCHER_VERSION_3: _MATCHER_CONFIG_3,
+        MATCHER_VERSION_4: _MATCHER_CONFIG_4,
     }
 )
 
@@ -236,6 +291,10 @@ MATCHER_CONFIGS: Mapping[str, MatcherConfig] = MappingProxyType(
 MATCHER_LOCATOR_REGISTRIES: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
         MATCHER_VERSION_3: (
+            LOCATOR_REGISTRY_VERSION,
+            LOCATOR_REGISTRY_FINGERPRINT,
+        ),
+        MATCHER_VERSION_4: (
             LOCATOR_REGISTRY_VERSION,
             LOCATOR_REGISTRY_FINGERPRINT,
         ),
@@ -265,14 +324,29 @@ def locator_registry_for(version: str) -> tuple[str, str] | None:
 #: explicitly rather than relying on this default.
 CURRENT_MATCHER_VERSION = MATCHER_VERSION_1
 
-#: The configuration the gated development search selected and froze. A
-#: held-out evaluation runs against this one.
+#: The configuration the **first gated** development search selected and
+#: froze. Deliberately left pointing at version 2: that round ran, its
+#: held-out evaluation failed at 0.0605, and this constant is the record
+#: of what that failure was measured on. Repointing it would erase that.
 SELECTED_MATCHER_VERSION = MATCHER_VERSION_2
+
+#: The configuration the **revised** development search selected, frozen
+#: at Phase C step 6. The held-out run under seed H evaluates this one.
+#:
+#: It is not held-out validated: no held-out run has happened under it,
+#: and it must not be described as evaluation-approved end to end until
+#: one has.
+REVISED_SELECTED_MATCHER_VERSION = MATCHER_VERSION_4
 
 
 def selected_matcher_config() -> MatcherConfig:
-    """Return the frozen configuration the development search selected."""
+    """Return the configuration the first gated search selected."""
     return MATCHER_CONFIGS[SELECTED_MATCHER_VERSION]
+
+
+def revised_selected_matcher_config() -> MatcherConfig:
+    """Return the configuration the revised search selected and froze."""
+    return MATCHER_CONFIGS[REVISED_SELECTED_MATCHER_VERSION]
 
 
 def get_matcher_config(version: str) -> MatcherConfig:
