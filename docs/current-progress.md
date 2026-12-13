@@ -1,19 +1,20 @@
 # PlanBridge — current progress and handoff
 
-Verified against the repository at commit **`01e95a6`** on branch `main`,
+Verified against the repository at commit **`f7e7f53`** on branch `main`,
 on 2026-12-13, by inspecting every file and running every test suite.
 **Test numbers below are actual run output from that verification**, not
 estimates and not carried over from an earlier session.
 
-**Phase C steps 1 to 6 are complete**, and a configuration is frozen:
-`planbridge-matcher-4`, fingerprint `2d0b3734…`, selected by the revised
-development search over the 600-cell grid under **D = `173816561`**. The
-next action is **step 7**, the held-out run under **H = `611310571`**,
-which needs its own explicit authorization and **spends H the moment
-generation begins**. **That split has not been generated for its run**,
-and H is kept out of `SPLIT_SEEDS` so no ordinary call can start one. See
-"The exact next step" in section 6, and read the incidental-generation
-note there before touching anything held-out.
+**Phase C is complete, and the held-out run PASSED.**
+`planbridge-matcher-4` met every gate at both ends of the envelope under
+**H = `611310571`**, which is now **spent**. It is the first held-out run
+in this project to pass. The pessimistic bound was **0.0464 against the
+0.05 limit** — a real pass on the stricter criterion, and a thin one. The
+figures are in the contract under "Recorded held-out result, 2026-12-13"
+and in `docs/phase-c-step7-held-out-report.txt`.
+
+**`planbridge-matcher-4` is still not the default.** Promotion is a
+separate, explicit decision. See "The exact next step" in section 6.
 
 The working tree is clean apart from the three untracked investigation
 documents, which are deliberately not tracked.
@@ -1580,9 +1581,9 @@ truncate or reset the development database as part of a test.
 
 ## 4. Testing
 
-1152 tests across 37 files.
+1155 tests across 38 files.
 
-Collected at `01e95a6` on 2026-12-13. Earlier versions of this
+Collected at `f7e7f53` on 2026-12-13. Earlier versions of this
 section recorded 435, then 717, then 1102 tests, each stale when
 read. **Collect them again rather than quoting this table.**
 
@@ -1604,7 +1605,7 @@ read. **Collect them again rather than quoting this table.**
 `test_origin_persistence_integration.py` | 33 |
 `test_clustering.py` | 32 |
 `test_evidence_cache.py` | 30 |
-`test_seed_selection.py` | 27 |
+`test_seed_selection.py` | 30 |
 `test_origin_migration.py` | 27 |
 `test_matching_explanations.py` | 25 |
 `test_db_prerequisites.py` | 23 |
@@ -1626,15 +1627,15 @@ read. **Collect them again rather than quoting this table.**
 `test_configuration.py` | 3 |
 `test_health.py` | 1 |
 
-### Actual results, run at commit `01e95a6` on 2026-12-13
+### Actual results, run at commit `f7e7f53` on 2026-12-13
 
 ```
-pytest -q -m "not slow"                  1139 passed, 13 deselected in 52.79s
-pytest --require-db -m integration -q     128 passed, 1024 deselected in 20.15s
-pytest -q -m slow                          13 passed, 1139 deselected in 415.03s
+pytest -q -m "not slow"                  1142 passed, 13 deselected in 149.60s
+pytest --require-db -m integration -q     128 passed, 1027 deselected in 35.67s
+pytest -q -m slow                          13 passed, 1142 deselected in 646.43s
 ```
 
-1152 collected: 1139 in the default selection plus the 13 `slow` tests.
+1155 collected: 1142 in the default selection plus the 13 `slow` tests.
 Zero failures, zero skips, zero errors. The three runs were executed
 across the B2 work; the full `pytest -q` selection was last run at
 `130950e` and is not re-reported here, because claiming a figure that was
@@ -1863,24 +1864,40 @@ re-run them rather than quoting them.**
     the top of the old ungated range — was selected. The amendment
     predicted P4 would frequently be the deciding key; on this split it
     never was.
-33. **`planbridge-matcher-4` is frozen and is NOT held-out validated.**
-    No held-out run has happened under it. It is also not the default:
-    `CURRENT_MATCHER_VERSION` is still matcher-1, and
-    `SELECTED_MATCHER_VERSION` still names matcher-2 so the record of the
-    failed round survives. Promotion remains a separate, explicit
-    decision.
+33. ~~`planbridge-matcher-4` is frozen and is NOT held-out validated.~~
+    **It passed its held-out run on 2026-12-13**, `f7e7f53`, under
+    H = `611310571`. What survives of this item: it is **still not the
+    default**. `CURRENT_MATCHER_VERSION` is `planbridge-matcher-1`, the
+    provisional one, so every future match is scored with provisional
+    weights; the matching tests encode those values, so promotion is a
+    deliberate change with test work attached.
+    `SELECTED_MATCHER_VERSION` stays at matcher-2 to preserve the record
+    of the failed round.
+34. **The held-out pass is thin, and the reasons for it are not the ones
+    the amendment predicted.** 0.0464 against 0.05 on 277 claims. The
+    safeguard did not bind on the held-out split (design effect 1.0000),
+    the locator rule caught one claim at each end, and the wider grid
+    chose a floor the old range already contained. **The pass rests on
+    G3's upper-bound test** — one of the three changes made after the
+    earlier failure, not all three. Do not describe the locator rule or
+    the re-centred grid as what fixed it.
+35. **Nothing has been evaluated against real reports.** Every figure in
+    this project comes from a synthetic generator whose activity names
+    are `action element locator` triples drawn from one partition. The
+    held-out pass means the configuration met pre-registered criteria on
+    unseen synthetic data. It supports no claim about real schedules, and
+    the contract records that limit alongside the result.
 
 ---
 
 ## 5. Git status
 
-- **Branch:** `main`. **Latest commit:** `01e95a6`
-  — *feat: freeze the configuration the revised search selected*, Phase C
-  step 6, the freeze point.
+- **Branch:** `main`. **Latest commit:** `f7e7f53`
+  — *feat: run the held-out evaluation once; it PASSED*, Phase C step 7.
 - **Working tree: clean** apart from the three untracked investigation
   documents, and this file if this record is itself uncommitted. See
   "Uncommitted work" immediately below.
-- **`origin/main` is at `196ec81`; `main` is 41 commits ahead and
+- **`origin/main` is at `196ec81`; `main` is 44 commits ahead and
   unpushed.** The remote is `https://github.com/Dheeresh47/PlanBridge.git`.
   Nothing has ever been pushed from this run of work, by choice.
 - The counts here were read from `git` on 2026-12-13. Earlier versions of
@@ -1943,6 +1960,9 @@ commit, which is the established practice in this project.
 Unpushed commits, newest first, read from `git` on 2026-12-13:
 
 ```
+e55ca63 docs: record the held-out result and mark the MVP criterion met
+f7e7f53 feat: run the held-out evaluation once; it PASSED
+b15a1fc docs: record steps 4 to 6 and the frozen configuration
 01e95a6 feat: freeze the configuration the revised search selected
 83d1cd6 docs: record the step 5 revised development search
 15c1edd docs: record Phase B completion and the held-out note
@@ -2022,75 +2042,69 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
-> **THE NEXT ACTION IS PHASE C STEP 7**, the held-out run, which needs
-> its own explicit authorization and **spends H the moment generation
-> begins**. Steps 1 to 6 are complete and committed, ending at `01e95a6`.
+> **PHASE C IS COMPLETE. THE HELD-OUT RUN PASSED.** There is no
+> pre-registered step left to authorize. What remains are decisions and
+> unbuilt application work, listed under "Not yet implemented" above.
 >
-> **Step 4 passed.** The development split regenerated under
-> D = `173816561` and hashed
-> `cd5a7c48f47ac577095d7c863adec1fd8e540f49c1401274038309981c14283f`,
-> exactly the value Stage A recorded, so the generator did not change
-> after Phase B. A test asserts this equality, so the check stays live.
+> **Step 7 result**, `f7e7f53`. `planbridge-matcher-4` was evaluated once
+> against `locator_held_out` under **H = `611310571`**, dataset hash
+> `5ae9ca9e407fb1edf791a455a9fb55ea0b3eaab934e9506aeec91e4c41bde0c8`.
+> Stage B's six assertions passed first, as a gate. Gate classification
+> exactness 1.0000 (1080/1080). Pessimistic end: 417 admitted events,
+> top-1 0.9599 (311/324), recall 1.0000, FSMR 0.0217 (6/277), governing
+> bound **0.0464**, escalation 0.1636. Optimistic end: 887 events, top-1
+> 0.9554, recall 1.0000, FSMR 0.0186 (11/590), bound **0.0331**,
+> escalation 0.1640. **Every gate held at both ends.** Full report:
+> `docs/phase-c-step7-held-out-report.txt`; contract record: "Recorded
+> held-out result, 2026-12-13".
 >
-> **Step 5 ran**, `83d1cd6`. 255 of 600 configurations eligible across
-> the whole envelope; every one of the 345 rejections was G3. The full
-> report, with every configuration and its failed gates, is
-> `docs/phase-c-step5-development-report.txt`.
+> **H is spent** and joins the retired splits. It is never rerun, never
+> tuned against, and never reported as a held-out result again. A rerun
+> against that data is not a held-out result.
 >
-> **Step 6 froze `planbridge-matcher-4`**, `01e95a6`, fingerprint
-> `2d0b37345bf7c4dce3b5e0e66b1ca78e05225eab78e61410612477b37813daf0` —
-> fuzzy 0.30, TF-IDF 0.70, accept floor 0.70, margin 0.05, candidate
-> floor 0.10. Development figures, pessimistic end: top-1 0.9747, recall
-> 1.0000, FSMR 0.0181 (5/276), governing bound 0.0417, escalation 0.1424.
-> Optimistic end: top-1 0.9723, FSMR 0.0204 (12/589), governing bound
-> 0.0365.
+> **Four qualifications travel with the pass, and a later reader must not
+> drop them.** The margin is thin: 0.0464 against 0.05 is 0.0036 of room
+> on 277 claims, and the 300-claim target is unmet at that end. The
+> design-effect safeguard did **not** bind here, at 1.0000, though it
+> bound at the development optimistic end at 1.5909. The locator rule
+> caught **one** claim at each end, so the pass rests on the upper-bound
+> criterion and the re-centred accept floor, not on the rule. And the
+> blind spot is unchanged and undetectable: 19 reports, all 19 verified,
+> both blind-spot claims false at each end.
 >
-> **Three things about that selection a later reader must not lose.**
-> The optimistic bound is the **safeguard's** cluster-bootstrap bound,
-> not Wilson's 0.0353: the design effect there is 1.5909 and the 1.5
-> trigger fired, which is the first time the safeguard has bound. **The
-> locator rule contributed nothing** — conflict rate 0.0000 at both ends,
-> abstention 0.3877 and 0.4261, true-claim sacrifice zero — so the margin
-> over the limit rests on the re-centred accept floor and G3 alone. And
-> **the wider grid changed nothing about what was chosen**: all 180
-> configurations at the added floors 0.75, 0.80 and 0.85 were eligible,
-> and P2 decided before P4 could prefer a higher floor, so 0.70, the top
-> of the old ungated range, was selected.
+> **What it does not establish.** The configuration met its
+> pre-registered criteria on data it had never seen. That is all. This
+> project has never evaluated against real reports, and no figure here
+> supports a claim about them.
 >
-> **`SELECTED_MATCHER_VERSION` still points at matcher-2**, deliberately:
-> it records what the failed held-out run was measured on. The new
-> round's constant is `REVISED_SELECTED_MATCHER_VERSION`.
-> `CURRENT_MATCHER_VERSION` is still matcher-1; freezing records a
-> configuration, promoting it is a separate decision.
+> **The open decision is promotion.** `CURRENT_MATCHER_VERSION` is still
+> `planbridge-matcher-1`, the provisional one, so every future match is
+> still scored with provisional weights. Promoting matcher-4 changes
+> that, and the matching tests encode the provisional values, so it is a
+> deliberate change with test work attached — not a formality.
+> `SELECTED_MATCHER_VERSION` stays at matcher-2 to preserve the record of
+> the failed round.
 >
-> **What step 7 requires**, in order: Stage B structural acceptance
-> applied as a mandatory gate before the run, via
-> `evaluation.stage_b.assert_stage_b`; then the run, **once**; then its
-> dataset hash recorded. A Stage B failure is a **halt**, not a retry —
-> no replacement seed, no redraw, no change to the lexicon, the generator
-> or any assertion, and the generated split is quarantined with its hash
-> and failure evidence.
->
-> **H is recorded as a value and deliberately kept out of
-> `SPLIT_SEEDS`**, so no ordinary call can generate that split. The
-> authorized step must name `LOCATOR_HELD_OUT_SEED` explicitly.
+> **Still unbuilt, and each needs a decision before code:** the permitted
+> update fields and conflict-resolution behaviour, which the contract
+> requires defined *before* the approval service; the approval workflow
+> itself, which must call `revalidate_origin_for_approval`; matching
+> persistence, since nothing writes `MatchResult`; the HTTP surface
+> beyond `/health`; progress summaries; the React frontend, which is an
+> empty directory; and `evaluation/benchmark.py`.
 >
 > **One incidental generation under H occurred on 2026-11-15**, before
-> that guard existed, inside a stale test that still asserted the pre-B2
+> the guard existed, inside a stale test that still asserted the pre-B2
 > refusal. Nothing about the split was computed, read, reported or
-> committed, and **the user decided H stands**. The decision is recorded
-> in the contract under "An incidental generation under H, and the
-> decision taken on it". It is not a precedent, and any further
-> generation under H spends it.
+> committed, and **the user decided H stands**. Recorded in the contract
+> under "An incidental generation under H, and the decision taken on it".
+> It is not a precedent.
 >
-> **Do not**, before that authorization: draw a seed; generate any
-> dataset; edit the frozen lexicon, `vocabulary-v1`, or any registered
-> matcher configuration; mutate the ungated grid constants or
-> `selection_key`, whose recorded 420-cell round must stay reproducible;
-> or touch the Phase B1 pre-registration draft.
->
-> The Stage B custody question that previously blocked part of step 3 is
-> **resolved**; see "Known issues" item 21.
+> **Do not**: rerun H or report a rerun as a held-out result; promote a
+> matcher version without being asked; edit the frozen lexicon,
+> `vocabulary-v1`, or any registered matcher configuration; mutate the
+> ungated grid constants or `selection_key`; or describe matcher-4 as
+> validated against real data.
 
 **Why the ordering is what it is.** The gate's design is complete, and
 the **matcher evaluation criteria** it will be judged by — gates G1 to G5
@@ -2155,10 +2169,11 @@ result sooner:
     and is recorded in `docs/phase-c-step5-development-report.txt`
     (`83d1cd6`); step 6 froze `planbridge-matcher-4`, fingerprint
     `2d0b3734…` (`01e95a6`).
-15. **Phase C steps 7 and 8** — not started. Step 7 applies Stage B as a
-    mandatory gate, generates the held-out split under H and runs it
-    **once**; step 8 reports the outcome with every denominator.
-    **Generating that split spends H**, and nothing has generated it.
+15. **Phase C steps 7 and 8** — **complete, and the run PASSED**
+    (`f7e7f53`). Stage B's six assertions passed as a gate; the held-out
+    split was generated under H, hash `5ae9ca9e…`; `planbridge-matcher-4`
+    met every gate at both ends. **H is spent** and joins the retired
+    splits. Report: `docs/phase-c-step7-held-out-report.txt`.
 
 A failing held-out run is reported as a failure with its error cases, never
 rerun against the same data.
