@@ -1,0 +1,125 @@
+PlanBridge revised held-out evaluation
+==============================================================================
+
+Run once, against the configuration frozen at Phase C step 6.
+This result stands whatever it says: a failing run is reported
+as a failure with its error cases, is never rerun against this
+data, and never selects a configuration or revises a criterion.
+
+Split              locator_held_out
+Seed               611310571  (H - now spent)
+Partition          B
+Dataset hash       5ae9ca9e407fb1edf791a455a9fb55ea0b3eaab934e9506aeec91e4c41bde0c8
+Matcher            planbridge-matcher-4
+Fingerprint        2d0b37345bf7c4dce3b5e0e66b1ca78e05225eab78e61410612477b37813daf0
+Locator registry   locator-lexicon-v1
+NumPy              2.5.4 (pinned 2.5.4)
+
+Dataset counts:
+  projects: 30
+  activities: 600
+  events: 1080
+  positives: 720
+  negatives: 360
+  textless_negatives: 7
+
+Origin evidence, as generated:
+  reports: 1080
+  projects_with_identifier: 24
+  projects_without_identifier: 6
+  origin_true_reports: 902
+  origin_false_reports: 178
+  evidence_kinds: {'no_project_code': 425, 'own_project_code': 509, 'described_project_code': 57, 'selected_project_code': 19, 'nonexistent_project_code': 31, 'other_project_code': 39}
+  blind_spot_reports: 19
+
+STAGE B STRUCTURAL ACCEPTANCE
+------------------------------------------------------------------------------
+
+Mandatory acceptance gates. The held-out run does not proceed until
+every one of these passes, and a failure after the step 6 freeze is a
+halt rather than a retry.
+
+  [PASS] locator_development contains locator schemes outside the frozen lexicon
+          4 of 12 occurring locators are out of lexicon under locator-lexicon-v1, 4 unknown in both kind and value: [('chainage', '1200'), ('chainage', '1400'), ('chainage', '1600'), ('chainage', '1800')]
+  [PASS] locator_held_out contains locator schemes outside the frozen lexicon
+          4 of 12 occurring locators are out of lexicon under locator-lexicon-v1, 4 unknown in both kind and value: [('drawing', 'a101'), ('drawing', 'a102'), ('room', '101'), ('room', '102')]
+  [PASS] no project appears in both splits
+          0 shared project identifiers
+  [PASS] no normalized activity name occurs in both splits
+          0 shared normalized names
+  [PASS] no normalized project identifier occurs in both splits
+          0 shared project identifiers
+  [PASS] no locator value is shared between the splits under the same locator kind
+          0 shared locators
+
+Verdict: PASS.
+
+GATE CRITERION
+  classification exactness  1.0000 (1080/1080)
+
+GATE CHARACTERIZATION - not criteria:
+  false-verified     0.0456 (19/417)
+  wrongly-blocked    0.0377 (34/902)
+  held               0.5148 (556/1080)
+  not comparable     0.0368 (20/544)
+  blind spot: 19 reports, 19 verified
+
+Envelope:
+  no_held_report_confirmed: 417 events admitted
+  every_held_report_confirmed_correctly: 887 events admitted
+
+------------------------------------------------------------------------------
+
+NO_HELD_REPORT_CONFIRMED
+  admitted events        417
+  top-1 accuracy         0.9599 (311/324)
+  stored-candidate recall 1.0000 (324/324)
+  false-strong-match     0.0217 (6/277)
+  claims                 277 (minimum 100, target 300 unmet)
+  Wilson upper           0.0464
+  cluster bootstrap      0.0404
+  design effect          1.0000
+  safeguard              does not bind; Wilson governs
+  G3 read from           0.0464 [wilson]
+  escalation             0.1636 (53/324)
+  locator abstention     0.4245 (118/278)
+  locator conflict       0.0036 (1/278)
+  locator agreement      0.5719 (159/278)
+  true-claim sacrifice   0.0000 (0/271)
+  false claims by evidence kind, of 6:
+      own_project_code: 4 false of 275 claims
+      selected_project_code: 2 false of 2 claims
+  gates: ALL HELD
+
+EVERY_HELD_REPORT_CONFIRMED_CORRECTLY
+  admitted events        887
+  top-1 accuracy         0.9554 (664/695)
+  stored-candidate recall 1.0000 (695/695)
+  false-strong-match     0.0186 (11/590)
+  claims                 590 (minimum 100, target 300 met)
+  Wilson upper           0.0331
+  cluster bootstrap      0.0300
+  design effect          1.0000
+  safeguard              does not bind; Wilson governs
+  G3 read from           0.0331 [wilson]
+  escalation             0.1640 (114/695)
+  locator abstention     0.4332 (256/591)
+  locator conflict       0.0017 (1/591)
+  locator agreement      0.5651 (334/591)
+  true-claim sacrifice   0.0000 (0/579)
+  false claims by evidence kind, of 11:
+      own_project_code: 4 false of 346 claims
+      no_project_code: 5 false of 238 claims
+      other_project_code: 0 false of 4 claims
+      selected_project_code: 2 false of 2 claims
+  gates: ALL HELD
+
+------------------------------------------------------------------------------
+
+OUTCOME: PASS. Every gate held at both ends of the envelope.
+
+planbridge-matcher-4 is held-out validated under seed 611310571.
+
+Runtime: 6.713 s.
+
+H is spent. It joins the retired splits either way.

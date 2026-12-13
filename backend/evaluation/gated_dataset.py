@@ -182,6 +182,7 @@ GATED_SPLITS = (
 def generate_gated_dataset(
     split: str = GATED_DEVELOPMENT,
     validation_seed: int | None = None,
+    held_out_seed: int | None = None,
 ) -> SyntheticDataset:
     """
     A gated split: the ungated dataset plus its report layer.
@@ -206,6 +207,7 @@ def generate_gated_dataset(
         positives_per_project=GATED_POSITIVES_PER_PROJECT,
         negatives_per_project=GATED_NEGATIVES_PER_PROJECT,
         validation_seed=validation_seed,
+        held_out_seed=held_out_seed,
     )
 
     rng = Generator(PCG64(base.seed + ORIGIN_STREAM_OFFSET))
@@ -440,6 +442,28 @@ def validate_gated_dataset(dataset: SyntheticDataset) -> None:
 def gated_development_dataset() -> SyntheticDataset:
     """The gated development split, generated and validated."""
     dataset = generate_gated_dataset(GATED_DEVELOPMENT)
+    validate_dataset(dataset)
+    validate_gated_dataset(dataset)
+    return dataset
+
+
+def locator_held_out_dataset(seed: int) -> SyntheticDataset:
+    """
+    The revised round's held-out split. **Generating it spends H.**
+
+    The seed is a required argument, not read from `SPLIT_SEEDS`, and it
+    must equal the value commit B2 recorded. Both conditions exist for the
+    same reason: the generation is irreversible, so it must be an act a
+    caller performs deliberately rather than one that can happen in
+    passing. Nothing in this module calls it.
+
+    It may not be called before Phase C step 6 has completed, and the
+    caller must apply **Stage B structural acceptance** to the result
+    before any run. Stage B is a mandatory gate: on failure the split is
+    quarantined with its hash and the failure evidence, H joins the
+    retired splits, and no replacement seed may be drawn.
+    """
+    dataset = generate_gated_dataset(LOCATOR_HELD_OUT, held_out_seed=seed)
     validate_dataset(dataset)
     validate_gated_dataset(dataset)
     return dataset

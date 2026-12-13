@@ -388,29 +388,60 @@ class TestTheValidationOnlyOverride:
             LOCATOR_DEVELOPMENT_SEED - LOCATOR_HELD_OUT_SEED
         ) >= MINIMUM_SEPARATION
 
-    def test_the_held_out_seed_is_recorded_but_its_split_ungenerated(self):
+    def test_the_held_out_split_generates_only_by_the_authorized_path(self):
         """
-        H exists as a value and nothing more. It is spent the moment its
-        generation begins, which may not happen before the step 6 freeze.
+        Updated when step 7 was authorized and the path was built.
+
+        Until then nothing could generate this split at all, and a test
+        asserted exactly that. The invariant that survives is narrower and
+        is the one that matters: generation requires the recorded seed,
+        named explicitly by the caller, and nothing supplies it from a
+        mapping that other code can read.
         """
         from evaluation.synthetic_dataset import LOCATOR_HELD_OUT_SEED
 
-        # Recorded as a value, and deliberately absent from SPLIT_SEEDS so
-        # that no incidental call can start a generation that spends it.
         assert LOCATOR_HELD_OUT_SEED == 611310571
+        # Still absent, so no ordinary call reaches it.
         assert LOCATOR_HELD_OUT not in SPLIT_SEEDS
 
         with pytest.raises(ValueError, match="spends H irreversibly"):
             generate_gated_dataset(LOCATOR_HELD_OUT)
 
-        source = pathlib.Path("evaluation").glob("*.py")
-        callers = [
-            path.name
-            for path in source
-            if "generate_gated_dataset(LOCATOR_HELD_OUT" in path.read_text(
-                encoding="utf-8"
+    def test_a_seed_nobody_drew_cannot_generate_the_held_out_split(self):
+        """
+        The authorized path takes a seed, so it must refuse any value but
+        the one commit B2 recorded. Otherwise it would be a way to
+        generate held-out data under a hand-picked seed, which is the
+        thing the whole pre-registration exists to prevent.
+        """
+        with pytest.raises(ValueError, match="seed nobody drew"):
+            generate_gated_dataset(
+                LOCATOR_HELD_OUT, held_out_seed=VALID_D
             )
-            or "locator_held_out_dataset" in path.read_text(encoding="utf-8")
-        ]
 
-        assert callers == []
+    def test_the_authorized_seed_is_refused_for_every_other_split(self):
+        from evaluation.synthetic_dataset import (
+            GATED_HELD_OUT,
+            LOCATOR_DEVELOPMENT,
+            LOCATOR_HELD_OUT_SEED,
+        )
+
+        for split in (LOCATOR_DEVELOPMENT, GATED_HELD_OUT):
+            with pytest.raises(ValueError, match="may generate only"):
+                generate_gated_dataset(
+                    split, held_out_seed=LOCATOR_HELD_OUT_SEED
+                )
+
+    def test_the_two_overrides_are_mutually_exclusive(self):
+        """
+        No validation-only held-out generation, at any stage, for any
+        purpose — including by combining the two parameters.
+        """
+        from evaluation.synthetic_dataset import LOCATOR_HELD_OUT_SEED
+
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            generate_gated_dataset(
+                LOCATOR_HELD_OUT,
+                validation_seed=VALID_D,
+                held_out_seed=LOCATOR_HELD_OUT_SEED,
+            )

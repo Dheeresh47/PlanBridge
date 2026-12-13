@@ -709,6 +709,7 @@ def generate_dataset(
     positives_per_project: int = MIN_POSITIVES // MIN_PROJECTS,
     negatives_per_project: int = MIN_NEGATIVES // MIN_PROJECTS,
     validation_seed: int | None = None,
+    held_out_seed: int | None = None,
 ) -> SyntheticDataset:
     """
     Generate one split deterministically from its own recorded seed.
@@ -740,6 +741,32 @@ def generate_dataset(
     if split not in SPLIT_PARTITIONS:
         raise ValueError(f"Unknown split {split!r}.")
 
+    if held_out_seed is not None:
+        # The authorized held-out path, and the only way that split is
+        # generated. It is deliberately explicit: generating it **spends H
+        # irreversibly**, so the caller must name the seed rather than
+        # have it supplied from a mapping any code can read.
+        if split != LOCATOR_HELD_OUT:
+            raise ValueError(
+                f"A held-out seed may generate only {LOCATOR_HELD_OUT!r}; "
+                f"got {split!r}."
+            )
+
+        if held_out_seed != LOCATOR_HELD_OUT_SEED:
+            raise ValueError(
+                "The held-out split is generated only under the seed "
+                "commit B2 recorded. A different value is a seed nobody "
+                "drew, which is exactly what the pre-registration exists "
+                "to prevent."
+            )
+
+        if validation_seed is not None:
+            raise ValueError(
+                "A validation-only override and the authorized held-out "
+                "seed are mutually exclusive: no validation-only held-out "
+                "generation is permitted, at any stage, for any purpose."
+            )
+
     if validation_seed is not None:
         if split != VALIDATION_OVERRIDE_SPLIT:
             raise ValueError(
@@ -756,7 +783,11 @@ def generate_dataset(
                 "Generate it from the committed seed instead."
             )
 
-    if validation_seed is None and split not in SPLIT_SEEDS:
+    if (
+        validation_seed is None
+        and held_out_seed is None
+        and split not in SPLIT_SEEDS
+    ):
         if split == LOCATOR_HELD_OUT:
             # H is recorded, but held-out generation is irreversible: the
             # seed is spent the moment generation begins. It is therefore
@@ -781,11 +812,12 @@ def generate_dataset(
             "cannot default or substitute one."
         )
 
-    seed = (
-        validation_seed
-        if validation_seed is not None
-        else SPLIT_SEEDS[split]
-    )
+    if held_out_seed is not None:
+        seed = held_out_seed
+    elif validation_seed is not None:
+        seed = validation_seed
+    else:
+        seed = SPLIT_SEEDS[split]
     partition = SPLIT_PARTITIONS[split]
     vocabulary = vocabulary_for(split)
     rng = Generator(PCG64(seed))
