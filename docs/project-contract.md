@@ -198,6 +198,10 @@ Initial fields:
 - reviewer: reviewer identifier
 - comment: optional explanation
 - decided_at: decision timestamp
+- regression_acknowledgements: optional structured authorisation of one
+  or more regressions, present only on an approval that needs it; see
+  "Regression requires a structured acknowledgement" in section 7.
+  Specified 2026-12-14, not implemented
 
 A decision must refer to a valid event and, where applicable, an activity
 belonging to the same project. Rejected or unresolved events must not
@@ -3692,8 +3696,374 @@ unknown; it must not be interpreted as zero. A reported status and reported
 percentage may conflict, so conflicting evidence must be flagged rather
 than silently reconciled.
 
-The exact permitted update fields and conflict-resolution behavior must
-be defined before implementing the approval service.
+### Permitted update fields
+
+**Specified 2026-12-13, revised the same day after review, and amended
+2026-12-14. Design only; not implemented, and no approval service exists to
+apply it.** This section
+discharges the requirement that "the exact permitted update fields and
+conflict-resolution behavior must be defined before implementing the
+approval service".
+
+#### What `current_progress` means
+
+Fixed first, because three rules below depend on it and the review found
+that they could not be judged without it.
+
+> `current_progress` is **the proportion of that activity's own scope of
+> work that has been carried out**, from 0 to 100. It is a measure of work
+> done. It is **not** a lifecycle indicator, and it says nothing about
+> whether the activity is open, impeded, or closed out administratively.
+
+The consequence that matters: **100 means the work is done, not that the
+activity is closed.** An activity whose work is finished may still be
+awaiting inspection, sign-off or a dependency, and `blocked` or `on_hold`
+is the correct status for it. Treating 100 with those statuses as a
+contradiction would reject a commonplace and legitimate report.
+
+`status` is the activity's current lifecycle state, drawn from the
+vocabulary in this section. The two fields answer different questions,
+which is why both are writable and why only some combinations contradict.
+
+#### Exactly two fields may be written
+
+`PlannedActivity` carries eleven columns. An approved update may write
+**two** of them:
+
+| Field | May an approval write it? |
+|---|---|
+`current_progress` | **yes** — the approved proportion of work done |
+`status` | **yes** — the approved lifecycle state |
+`planned_start`, `planned_finish`, `planned_progress` | **never** |
+`external_id`, `name`, `description` | **never** |
+`id`, `project_id`, `source_metadata` | **never** |
+
+**The three planned fields are forbidden by existing text**, not by this
+section: "Planned dates and planned progress are not overwritten by
+reported progress" and "Preserve planned schedule dates, durations,
+dependencies, and baselines." An approval that wrote them would be the
+autonomous rescheduling this document forbids throughout.
+
+**Identity and source fields are forbidden because an approval is not an
+import.** `external_id`, `name` and `description` come from the source
+schedule, and changing them would make a stored match result refer to an
+activity that no longer says what it said when the match was computed.
+`source_metadata` is import provenance; an approval is not an import and
+may not rewrite how the row arrived.
+
+**Why `status` is included.** It is the **simplest consistent way to
+maintain current activity state**: the activity has a lifecycle state, a
+report states one, section 7's alias table exists to normalise it, and
+without this field an approved observation that work is complete could
+never be recorded anywhere.
+
+An earlier draft of this subsection argued that section 9's "project
+summaries reflect approved progress data" *logically requires* a writable
+`status`. **That claim was too strong and is withdrawn.** A summary could
+report progress percentages alone, or report that no status has been
+approved. Admitting `status` is a design choice made for consistency, not
+a conclusion forced by another clause.
+
+#### A field is written only where the event states a value
+
+An approval may write a field **only** where the event carries an explicit
+value for it. Where `reported_progress` is unknown, `current_progress` is
+left exactly as it was; where `reported_status` is unknown, `status` is
+left exactly as it was.
+
+This follows the rule the whole document rests on: "An absent progress
+value is unknown; it must not be interpreted as zero."
+
+**A reported status of `unknown` does not overwrite a stored status.**
+`unknown` is a member of the vocabulary, so it is a *stated* value, but
+what it states is that the source did not know — which carries no
+information about the activity. For the purpose of writing `status` it is
+therefore treated exactly as an absent status: the stored value stands.
+
+Two consequences follow, and both are stated so that no implementation has
+to infer them. A reported `unknown` **never constitutes a regression**,
+because it changes nothing. And it never triggers an incoming-evidence
+conflict, because there is no asserted lifecycle state for a progress value
+to contradict. The stored status that stands can still take part in the
+resulting-state check below.
+
+An approval therefore writes one field, both fields, or — where the event
+states neither a usable status nor a progress value — **nothing at all**.
+An approval that would write nothing is refused rather than recorded,
+because an audit record claiming an update that changed nothing
+misrepresents what happened.
+
+#### Conflicting evidence blocks the approval
+
+Section 7 requires that "a reported status and reported percentage may
+conflict, so conflicting evidence must be flagged rather than silently
+reconciled". Under the definition of `current_progress` above, exactly
+**three** combinations are contradictions:
+
+| | Condition | Why it is a contradiction |
+|---|---|---|
+**K1** | `completed` with progress **below 100** | completed asserts the work is done; the percentage asserts it is not |
+**K2** | `not_started` with progress **above 0** | not_started asserts no work has been carried out; the percentage asserts some has |
+**K3** | `in_progress` with progress of **exactly 100** | in_progress asserts work remains; the percentage asserts none does |
+
+**The three conditions are applied in two stages**, to two different pairs
+of values. An approval must pass both.
+
+| Stage | Status and progress examined | Refusal reason |
+|---|---|---|
+| 1. Incoming evidence | the two values the event itself states | `evidence_conflict` |
+| 2. Resulting state | the two values the activity **would hold** after the approval | `resulting_state_conflict` |
+
+**Stage 1** examines only what the event states, without reference to the
+activity. A contradiction here cannot be resolved by preferring the
+activity's stored values.
+
+**Stage 2** runs only where stage 1 passes, so that no resulting state is
+ever built from contradictory evidence. It constructs that state field by
+field:
+
+- a field the approval **will write** takes the event's value;
+- a field the approval **will not write**, because the event states no
+  value or states a status of `unknown`, keeps the stored value.
+
+K1 to K3 are then applied to the pair, wherever both values are known. A
+condition that needs a value which is unknown cannot fire.
+
+Stage 2 reads the stored values from the activity **inside the approval
+transaction, under its row lock**, never from values shown on an earlier
+review screen.
+
+**Nothing is inferred to make a state consistent.** The approval never
+writes, derives or adjusts a field the event does not state. A report that
+states one field, where changing only that field would contradict the other,
+is refused; the remedy is a report that provides the necessary corrected
+evidence.
+
+**Only the resulting state is judged, not the stored one.** An activity whose
+stored values already contradict each other can be corrected by an approval
+whose resulting state is consistent. One whose resulting state would still
+contradict is refused.
+
+**The refusal says which stage fired**, using the reason in the table above,
+with the condition (K1, K2 or K3) and both values examined. For
+`resulting_state_conflict` it also says, for each value, whether it came from
+the event or from the stored activity.
+
+**A regression acknowledgement never overrides a conflict in either stage.**
+Both stages are evaluated before acknowledgements are matched, and a
+conflicted approval is refused whatever the decision acknowledges.
+
+Every other combination is free of conflict at either stage, and three
+cases are called out because the review asked for them. The verdicts
+describe the pair being examined:
+
+| Case | Verdict | Reason |
+|---|---|---|
+`blocked` or `on_hold` at **100** | **not a conflict**, and no diagnostic is recorded | the work is done and closure is impeded; this is ordinary construction reporting, and a legitimate state under the definition of `current_progress` |
+`in_progress` at **0** | **not a conflict** | an activity can be mobilised, with materials delivered and nothing yet installed, and report no measurable progress |
+`completed` with progress **absent** | **not a conflict** | an absent percentage is unknown, and the rule above already leaves `current_progress` untouched |
+
+An absent percentage being no conflict in the evidence does not excuse the
+resulting state: `completed` with progress absent passes stage 1, and is
+refused at stage 2 where the stored progress is known and below 100.
+
+##### Examples
+
+"Silent" means the event states no value for that field.
+
+| # | Stored | Event states | Resulting state | Outcome |
+|---|---|---|---|---|
+| 1 | `in_progress`, 40 | `completed`, 80 | not built | refused, `evidence_conflict` K1 |
+| 2 | `completed`, 100 | progress 40; status silent | `completed`, 40 | refused, `resulting_state_conflict` K1 |
+| 3 | `completed`, 100 | `in_progress`; progress silent | `in_progress`, 100 | refused, `resulting_state_conflict` K3 |
+| 4 | `in_progress`, 40 | `completed`; progress silent | `completed`, 40 | refused, `resulting_state_conflict` K1 |
+| 5 | `not_started`, 0 | progress 30; status silent | `not_started`, 30 | refused, `resulting_state_conflict` K2 |
+| 6 | `completed`, 100 | `unknown`, 40 | `completed`, 40 | refused, `resulting_state_conflict` K1 |
+| 7 | `completed`, 100 | `in_progress`, 40 | `in_progress`, 40 | no conflict; needs both regression acknowledgements |
+| 8 | `completed`, 40 (already inconsistent) | `in_progress`; progress silent | `in_progress`, 40 | no conflict; needs `completion_withdrawn` |
+| 9 | `completed`, 40 (already inconsistent) | progress 100; status silent | `completed`, 100 | no conflict |
+| 10 | `completed`, 40 (already inconsistent) | progress 60; status silent | `completed`, 60 | refused, `resulting_state_conflict` K1 |
+| 11 | `in_progress`, 100 (already inconsistent) | `blocked`; progress silent | `blocked`, 100 | no conflict |
+| 12 | `in_progress`, unknown | `completed`; progress silent | `completed`, unknown | no conflict |
+
+#### Blocking a conflicted approval is a deliberate safety restriction
+
+**A conflict refuses the approval even where the reviewer approved the
+event.** This is stated plainly as a restriction rather than as a
+discovered truth:
+
+> For v1.0 an enumerated conflict is a **hard block**. The system declines
+> to apply an update derived from an observation that contradicts itself, or
+> one that would leave the activity contradicting itself, and no reviewer
+> action available in v1.0 overrides that.
+
+The reviewer decides *which activity* a statement describes. They are not
+being asked whether a contradiction is true, and v1.0 gives them no way to
+say that it is.
+
+**Overriding a conflict would require a separately defined
+conflict-resolution workflow**, which this document does not provide. Such
+a workflow would have to state which of the two contradicting values is
+authoritative, record that the reviewer asserted it against the source,
+and carry that assertion into the audit trail — the same shape the origin
+gate uses for an assertion made against conflicting source metadata. Until
+that exists, the honest remedy for a refusal at either stage is a corrected
+report, not a stronger approval.
+
+#### Regression requires a structured acknowledgement
+
+A later report may legitimately revise progress downward, and a project
+may genuinely reopen completed work. Neither may happen quietly.
+
+There are exactly two regression types. Each concerns one field.
+
+| Type | Field | Condition, comparing the stored value with the value the approval would write |
+|---|---|---|
+| `progress_decrease` | `current_progress` | both values are known and the value to be written is **lower** |
+| `completion_withdrawn` | `status` | the stored status is `completed` and a **different** status would be written |
+
+A field the approval does not write cannot regress. A stored
+`current_progress` that is unknown cannot be decreased, and an equal value
+is not a decrease. A reported `unknown` is never written, so it cannot
+withdraw completion.
+
+> An approval that would cause either regression is refused unless the
+> review decision acknowledges **each** regression it causes.
+
+**One approval may cause both.** A stored `completed` at 100, followed by
+an event stating `in_progress` at 40, is consistent in itself and raises no
+conflict, yet lowers progress and withdraws completion. The two are
+acknowledged separately, each with its own values and its own reason.
+
+**The acknowledgement is part of the reviewer's authorisation, and is
+stored on the `ReviewDecision`** in `regression_acknowledgements`. It is
+structured, not free text, so that it can be queried, tested and audited
+rather than merely read. It is a JSON object keyed by the affected field,
+holding one entry per regression:
+
+```json
+{
+  "current_progress": {
+    "type": "progress_decrease",
+    "field": "current_progress",
+    "previous_value": "100.00",
+    "proposed_value": "40.00",
+    "reason": "Re-inspection found the second bay not poured."
+  },
+  "status": {
+    "type": "completion_withdrawn",
+    "field": "status",
+    "previous_value": "completed",
+    "proposed_value": "in_progress",
+    "reason": "Activity reopened following the same re-inspection."
+  }
+}
+```
+
+Keying by field means a decision cannot carry two acknowledgements of the
+same regression, and no ordering of entries carries meaning. All five
+elements of an entry are required. `reason` is non-blank free text stating
+why, recorded beside the structured elements rather than instead of them; a
+`comment` on the decision does not satisfy it. Progress values are strings
+with exactly two decimal places, so that no value passes through binary
+floating point. An entry's presence is the acknowledgement: there is no
+separate flag.
+
+**A decision with no regression stores no value at all**, not an empty
+object. Only an `approved` decision with a selected activity may carry one.
+
+**Validation happens before the approval is applied.** Inside the approval
+transaction, against the activity as currently stored and locked, the
+service computes the regressions the update would cause and requires the
+acknowledgement to match them exactly:
+
+| Refused where | Why |
+|---|---|
+| a computed regression has no entry | it has not been acknowledged |
+| an entry has no computed regression | it claims a change that will not happen |
+| `previous_value` differs from the stored value | the activity changed after the reviewer saw it |
+| `proposed_value` differs from the value to be written | the reviewer authorised something else |
+| an entry is malformed or its `reason` is blank | it cannot be tested or audited |
+
+A refusal writes nothing: no decision, no update and no audit record. The
+database additionally enforces the shape of the stored object. It cannot
+check that the entries match the activity, or that a needed entry is
+present; those are the service's obligations.
+
+**The acknowledgement is also recorded in the audit trail**, as described
+under "Audit record contents for an applied update".
+
+**This is not a prohibition on going backwards.** It is a prohibition on
+going backwards *by default*, so that a mistyped report cannot erase
+approved progress behind an audit entry that looks ordinary.
+
+#### Reported dates are days, and staleness follows from that
+
+`ProgressEvent.reported_date` is a **calendar date**, not a timestamp. The
+schema stores day granularity, so no finer ordering exists to read.
+
+> An approval is refused where the event's `reported_date` is **strictly
+> earlier than** the `reported_date` of the event behind the most recently
+> applied update for that activity.
+
+Three consequences, each stated because the review asked for them:
+
+- **Equal reported dates are permitted.** Two events dated the same day
+  carry no evidence of their order, because the schema records none.
+  Refusing the second would be treating an absence of ordering evidence as
+  proof of staleness, which contradicts the reading this document applies
+  to an uncomparable project identifier and an unavailable score. It also
+  has a practical consequence worth having: a same-day correction can be
+  approved.
+- **Where no update has yet been applied to the activity, the check does
+  not apply.** There is no predecessor to be earlier than, so no staleness
+  can be established. The first approval for an activity is never refused
+  on this ground.
+- **Where either date is unknown, the check does not apply**, for the same
+  reason.
+
+The ordering evidence is the reported date rather than the import or
+approval time, because the order in which two reports were imported says
+nothing about the order of the work they describe.
+
+**The limitation this leaves is recorded rather than designed around.**
+Day granularity cannot order two reports describing the same day, so a
+same-day pair can be applied in either order and the later-applied one
+wins. Finer ordering would need a timestamp on the reported observation,
+which is a schema change and is not proposed here.
+
+#### What an approval may never do, restated
+
+- Create a `PlannedActivity`. Only an import creates activities.
+- Write any activity outside the event's own project, which section 6
+  already requires be validated.
+- Apply the same event twice; section 10 governs that.
+- Write anything at all where the origin is not `verified` at approval
+  time, inside the transaction; section 5's gate behaviour governs that.
+- Write anything where the event is unresolved or the decision is
+  `rejected` or `needs_clarification`; section 3.6 already requires it.
+
+#### Audit record contents for an applied update
+
+The before and after values of **exactly the fields written**, and no
+others. A record listing a field the update did not change would imply a
+write that did not happen; one omitting a field it did change would hide
+one.
+
+Where the decision carries regression acknowledgements, the audit record's
+`after_state` also holds an unaltered copy of the whole object under the
+key `regression_acknowledgements`. That key is reserved and is not a field
+of the activity, so it claims no write. The copy makes the audit trail
+readable on its own; the `ReviewDecision` remains the authorisation.
+
+#### Decisions this section does not take
+
+- **The conflict-resolution workflow** that would let a reviewer override
+  an enumerated conflict, described above and deliberately absent.
+- **The corrected-report path** for an event refused at either stage.
+- **Whether an approval may ever write a field the event does not state**,
+  which this section answers no for v1.0 and which would need its own
+  justification to revisit.
 
 ## 8. API and data-handling principles
 
