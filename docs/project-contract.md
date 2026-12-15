@@ -233,6 +233,36 @@ mutation must commit in the same transaction. If either fails, both must
 roll back. Audit history must not be silently rewritten by ordinary
 application operations.
 
+### 3.8 MatchingRun
+
+**Specified 2026-12-15, not implemented.** Records what one matching run
+decided for one event, so that the outcome of the run survives any later
+change to the schedule.
+
+Initial fields:
+- id: internal UUID primary key
+- event_id: the matched progress event
+- matcher_version: the configuration the run used
+- sequence: position among the runs for this event and version, from 1
+- outcome: one of the seven routing outcomes
+- reasons: every applicable routing reason, as a list of strings
+- top_score: the leading candidate's combined score, or none
+- margin: the margin to the next candidate, or none
+- eligible_count: the planned activities offered for scoring
+- stored_count: the number of match results the run stored
+- created_at: run timestamp
+
+The record is append-only. An unavailable score is stored as none and is
+never stored as zero: `top_score` and `margin` are none exactly when the
+outcome is `no_candidates` or `insufficient_text`, and `no_candidates` and
+`insufficient_text` remain distinct outcomes. At most one run per event and
+version has a `stored_count` above zero.
+
+A run that stores match results is the **settled** run for its event and
+version: the stored results are that run's candidates. Nothing rewrites a
+run when the schedule changes, and routing is never recomputed to stand in
+for a stored outcome.
+
 ## 4. Initial import contract
 
 ### Planned activity CSV/XLSX
@@ -3672,21 +3702,34 @@ the default is `planbridge-matcher-1`.
    the gate outcome and stores nothing.
 3. The eligible activities are all planned activities of the report's
    project. They are not locked.
-4. Where results already exist for the event under the current matcher
-   version, it writes nothing and returns them.
-5. Otherwise it scores, routes, stores the retained candidates with rank and
-   explanation, and commits.
+4. Where the event already has a settled run under the current matcher
+   version, it writes nothing and returns that run and its stored results.
+5. Otherwise it scores and routes, stores the run, stores the retained
+   candidates with rank and explanation, and commits.
 
-Matching writes only match results. It changes no planned activity, and it
-records no review decision and no audit record. Where an event retains no
-candidate, nothing is stored and a later run matches it afresh.
+Matching writes only matching runs and match results. It changes no planned
+activity, and it records no review decision and no audit record.
 
-**The routing outcome is not stored.** For results that already exist, the
-service rescores the event and reports a routing outcome only where the
-rescoring reproduces the stored rows exactly: the same activities, order and
-scores. Otherwise the schedule has changed since, and the outcome is reported
-as unavailable rather than guessed. Whether to store the outcome is left to
-the review milestone.
+**Matching runs.** *Amended 2026-12-15; this replaces the earlier rule that
+the routing outcome was not stored.* Every matching run that passes the gate
+writes one `MatchingRun` in the same transaction as its results, holding the
+outcome, reasons, scores and counts the run produced.
+
+- A run that retains no candidate, because the outcome is `no_candidates` or
+  `insufficient_text` with no identifier row, stores no match results and does
+  not settle the event. A later call may append the next run, so the event can
+  be matched again once the schedule changes. Every earlier run is kept with
+  its outcome and sequence.
+- A later call appends a run only where its outcome, reasons, scores, eligible
+  count and stored count differ from the latest run's. An unchanged situation
+  writes nothing and returns the latest run, so repeated calls do not
+  accumulate identical records.
+- A run that stores candidates settles the event and version. Later calls
+  return its stored results and its original routing outcome, whatever the
+  schedule has become since.
+- Results stored before this amendment have no run record. Their outcome is
+  reported as unavailable, never recomputed as history. No database holds
+  such rows today.
 
 ## 6. Approval and transaction contract
 
@@ -3702,6 +3745,125 @@ the review milestone.
 - Preserve planned schedule dates, durations, dependencies, and baselines.
 - Duplicate approval requests must not apply the same event twice.
 - Rejected or unresolved events must leave approved schedule data unchanged.
+
+### Review decisions and the approval service
+
+**Specified 2026-12-15, not implemented.** This subsection specifies the
+review and approval operations. It adds no rule to the permitted-update
+policy in section 7, which governs what an approval may write; it states
+who may decide, in what order operations lock, and what each refusal says.
+
+#### Who may be decided, and how often
+
+- An event may be decided only where a `MatchingRun` exists for it under the
+  current matcher version. An event that was never matched has nothing for a
+  reviewer to review.
+- The selected activity may be **any planned activity of the event's
+  project**, not only a stored candidate. The audit record states whether it
+  was a stored candidate and its stored rank where it was.
+- Decisions are append-only. A rejected or clarification-needed event may
+  later be approved. Once an event has an approved decision, no further
+  decision of any kind is accepted.
+- A repeated request to approve an event that is already approved applies no
+  second mutation and returns a result saying it was already processed. Any
+  other decision on an approved event is refused as `already_approved`.
+- A rejection or a clarification request applies nothing, so it does not
+  require the origin to be verified. It writes the decision and one audit
+  record and never touches a planned activity.
+- A rejection or a clarification request **records no selected activity.**
+  The decision row carries no activity, so there is no activity to validate,
+  no project association to check and no activity lock to take. A request
+  that supplies one is refused as malformed, not silently ignored.
+- The database enforces that an event has at most one approved decision, by
+  a partial unique index on the event where the decision is `approved`. The
+  event lock and the already-approved check remain the first line; the index
+  is an independent safeguard.
+
+#### Lock order
+
+Every operation that locks more than one row takes locks in this order, and
+no operation takes them in any other: the report, then the event, then the
+planned activity. Matching, origin correction and approval all obey it.
+
+| Operation | Report | Event | Activity |
+|---|---|---|---|
+| Matching | share | no key update | none |
+| Origin correction | no key update | none | none |
+| Approval | share | no key update | no key update |
+| Rejection, clarification | share | no key update | none |
+
+The activity lock is taken on the one selected activity only. Approvals of
+different events for the same activity therefore serialize on it, so each
+sees the result of the one before.
+
+#### The approval transaction
+
+In one transaction, in this order, with every check reading the rows as
+locked and never values shown on an earlier review screen:
+
+1. Lock the report, then the event.
+2. If the event already has an approved decision, return "already
+   processed" and write nothing. This comes first, so a repeated request is
+   answered the same way whatever has changed since.
+3. Recompute the origin state and require `verified`.
+4. Require a matching run for the event, and require the selected activity to
+   belong to the report's project.
+5. Lock the selected activity and read its stored status and progress.
+6. Apply the permitted-update policy: incoming-evidence conflicts, the
+   fields to be written, the nothing-to-write refusal, resulting-state
+   conflicts, regressions against the acknowledgement, and staleness.
+7. Insert the review decision, update only the written fields, and insert
+   the audit record.
+8. Commit.
+
+Any refusal or failure rolls the whole transaction back, so no decision, no
+update and no audit record survives it. The decision, the update and the
+audit record commit together or not at all.
+
+Should the approved-decision index ever reject an insert, which the event
+lock is meant to prevent, the service rolls the whole transaction back and
+answers the request as "already processed", exactly as step 2 does. It never
+surfaces a raw database error and never leaves a decision, an update or an
+audit record behind.
+
+#### Refusals
+
+A refusal names one reason from this vocabulary and carries the evidence
+that triggered it.
+
+| Reason | Meaning |
+|---|---|
+| `origin_not_verified` | the report's origin is not `verified` at approval time |
+| `not_matched` | the event has no matching run under the current version |
+| `wrong_project` | the selected activity is not in the report's project |
+| `already_approved` | a different decision was requested for an approved event |
+| `evidence_conflict` | stage 1 of the conflict check fired |
+| `resulting_state_conflict` | stage 2 of the conflict check fired |
+| `nothing_to_write` | the event states neither a usable status nor a progress value |
+| `regression_not_acknowledged` | a regression has no matching acknowledgement |
+| `acknowledgement_mismatch` | an acknowledgement does not match the computed regression, or is malformed |
+| `stale_report` | the event's reported date is earlier than that of the latest applied update |
+
+#### Audit records
+
+| Action | Entity | When |
+|---|---|---|
+| `activity_update_applied` | `planned_activity` | an approval applied an update |
+| `review_rejected` | `review_decision` | an event was rejected |
+| `review_needs_clarification` | `review_decision` | clarification was requested |
+
+The audit record of an applied update links the decision and the event. Its
+creation time is assigned explicitly by the service, while the activity lock
+is held, so that the creation times of the updates to one activity follow the
+order in which they were applied. The database default is not used for it,
+because that default is the start time of the transaction, which can precede
+the moment the lock was won. The value is the later of the database statement
+clock and one microsecond after the creation time of the latest applied
+update already recorded for that activity, so two updates to one activity
+never share a creation time. The staleness rule finds the latest applied
+update for an activity from these records, using that order. A test must
+show that two approvals started in one order and applied in the other are
+ordered by application.
 
 ## 7. Initial status and progress rules
 
@@ -4098,6 +4260,11 @@ Where the decision carries regression acknowledgements, the audit record's
 key `regression_acknowledgements`. That key is reserved and is not a field
 of the activity, so it claims no write. The copy makes the audit trail
 readable on its own; the `ReviewDecision` remains the authorisation.
+
+The `after_state` of an applied update also holds the reserved key
+`selection`, stating whether the selected activity was among the event's
+stored candidates and, where it was, its stored rank. It too claims no
+write.
 
 #### Decisions this section does not take
 
