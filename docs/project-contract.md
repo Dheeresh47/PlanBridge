@@ -3645,6 +3645,49 @@ against the development split alone.
   nothing at any grid value, which confirms that it sits inside the
   scoring noise. Recorded, not acted on.
 
+### Matcher promotion and the matching service
+
+**Specified 2026-12-14.**
+
+#### `planbridge-matcher-4` is the default
+
+New matching runs use `planbridge-matcher-4` and the locator registry it
+declares. This is the separate promotion decision that "Recorded held-out
+result, 2026-12-13" left open, and it supersedes that record's statement that
+the default is `planbridge-matcher-1`.
+
+- Every earlier version stays registered and unedited. A stored result keeps
+  the version it names.
+- Evaluation rounds that began from `planbridge-matcher-1` name it
+  explicitly, so that rerunning them reproduces what was recorded.
+- Promotion adds no evidence. The held-out result is on synthetic data, and
+  licenses no claim about real reports.
+
+#### The service matches one event in one transaction
+
+1. It locks the event's report in share mode, then the event. A correction
+   of the report's origin therefore cannot commit between the gate check and
+   the stored results, while events of one report can be matched at once.
+2. It consults the origin gate. Unless the origin is `verified`, it returns
+   the gate outcome and stores nothing.
+3. The eligible activities are all planned activities of the report's
+   project. They are not locked.
+4. Where results already exist for the event under the current matcher
+   version, it writes nothing and returns them.
+5. Otherwise it scores, routes, stores the retained candidates with rank and
+   explanation, and commits.
+
+Matching writes only match results. It changes no planned activity, and it
+records no review decision and no audit record. Where an event retains no
+candidate, nothing is stored and a later run matches it afresh.
+
+**The routing outcome is not stored.** For results that already exist, the
+service rescores the event and reports a routing outcome only where the
+rescoring reproduces the stored rows exactly: the same activities, order and
+scores. Otherwise the schedule has changed since, and the outcome is reported
+as unavailable rather than guessed. Whether to store the outcome is left to
+the review milestone.
+
 ## 6. Approval and transaction contract
 
 - Importing a report does not approve its extracted events.
