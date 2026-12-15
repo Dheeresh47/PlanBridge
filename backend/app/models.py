@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
@@ -37,6 +38,106 @@ REVIEW_DECISIONS = (
     "rejected",
     "needs_clarification",
 )
+
+#: The seven routing outcomes a matching run may record. Kept here, beside
+#: the CHECK that enforces it, rather than imported from the routing module:
+#: the constraint states what the database accepts, and a change to the
+#: routing vocabulary must be a deliberate migration, not a silent import.
+MATCHING_RUN_OUTCOMES = (
+    "no_candidates",
+    "insufficient_text",
+    "identifier_conflict",
+    "identifier_not_found",
+    "low_confidence",
+    "ambiguous",
+    "single_strong_candidate",
+)
+
+#: Outcomes for which no similarity is computed, so no score exists.
+MATCHING_RUN_UNSCORED_OUTCOMES = ("no_candidates", "insufficient_text")
+
+
+def _acknowledgement_entry_check(
+    field: str,
+    entry_type: str,
+    previous_check: str,
+    proposed_check: str,
+) -> str:
+    """
+    The SQL that accepts one regression-acknowledgement entry.
+
+    Every test is guarded: PostgreSQL evaluates AND operands in no
+    guaranteed order, and a CHECK passes on NULL, so each branch yields a
+    definite true or false and a malformed entry is refused rather than
+    raising or slipping through as NULL.
+    """
+    entry = f"(regression_acknowledgements -> '{field}')"
+
+    return (
+        f"COALESCE(CASE WHEN jsonb_typeof({entry}) = 'object' THEN ("
+        f"({entry} - 'type' - 'field' - 'previous_value' - "
+        f"'proposed_value' - 'reason') = '{{}}'::jsonb "
+        f"AND jsonb_typeof({entry} -> 'type') = 'string' "
+        f"AND jsonb_typeof({entry} -> 'field') = 'string' "
+        f"AND jsonb_typeof({entry} -> 'previous_value') = 'string' "
+        f"AND jsonb_typeof({entry} -> 'proposed_value') = 'string' "
+        f"AND jsonb_typeof({entry} -> 'reason') = 'string' "
+        f"AND ({entry} ->> 'type') = '{entry_type}' "
+        f"AND ({entry} ->> 'field') = '{field}' "
+        f"AND ({entry} ->> 'reason') ~ '\\S' "
+        f"AND {previous_check} AND {proposed_check}"
+        f") ELSE false END, false)"
+    )
+
+
+def regression_acknowledgement_check_sql() -> str:
+    """
+    The CHECK on `review_decisions.regression_acknowledgements`.
+
+    Backstop only: it fixes the shape and types of what is stored. It cannot
+    know the activity, so whether the entries match the computed regressions
+    stays the approval service's obligation.
+    """
+    progress = "(regression_acknowledgements -> 'current_progress')"
+    status = "(regression_acknowledgements -> 'status')"
+    progress_value = r"'^(100\.00|[1-9]?[0-9]\.[0-9]{2})$'"
+
+    progress_previous = f"({progress} ->> 'previous_value') ~ {progress_value}"
+    progress_proposed = f"({progress} ->> 'proposed_value') ~ {progress_value}"
+    # A decrease: the previous value is strictly greater. The cast runs only
+    # where both values already matched the two-decimal format.
+    progress_direction = (
+        f"CASE WHEN {progress_previous} AND {progress_proposed} THEN "
+        f"({progress} ->> 'previous_value')::numeric "
+        f"> ({progress} ->> 'proposed_value')::numeric ELSE false END"
+    )
+
+    return (
+        "regression_acknowledgements IS NULL OR ("
+        "decision = 'approved' AND selected_activity_id IS NOT NULL "
+        "AND COALESCE(CASE WHEN "
+        "jsonb_typeof(regression_acknowledgements) = 'object' THEN ("
+        "(regression_acknowledgements - 'current_progress' - 'status') "
+        "= '{}'::jsonb "
+        "AND regression_acknowledgements <> '{}'::jsonb "
+        "AND (regression_acknowledgements -> 'current_progress' IS NULL "
+        "OR "
+        + _acknowledgement_entry_check(
+            "current_progress",
+            "progress_decrease",
+            progress_previous,
+            f"{progress_proposed} AND {progress_direction}",
+        )
+        + ") AND (regression_acknowledgements -> 'status' IS NULL OR "
+        + _acknowledgement_entry_check(
+            "status",
+            "completion_withdrawn",
+            f"({status} ->> 'previous_value') = 'completed'",
+            f"({status} ->> 'proposed_value') IN "
+            "('not_started', 'in_progress', 'blocked', 'on_hold')",
+        )
+        + ")) ELSE false END, false))"
+    )
 
 
 class ImmutableProjectIdentifier(ValueError):
@@ -387,6 +488,84 @@ class MatchResult(Base):
     activity: Mapped["PlannedActivity"] = relationship()
 
 
+class MatchingRun(Base):
+    """One matching run's routing outcome. Append-only; contract 3.8."""
+
+    __tablename__ = "matching_runs"
+    __table_args__ = (
+        UniqueConstraint(
+            "event_id", "matcher_version", "sequence",
+            name="uq_run_event_version_sequence",
+        ),
+        CheckConstraint("sequence >= 1", name="ck_run_sequence_positive"),
+        CheckConstraint(
+            "outcome IN ("
+            + ", ".join(f"'{name}'" for name in MATCHING_RUN_OUTCOMES)
+            + ")",
+            name="ck_run_outcome",
+        ),
+        CheckConstraint(
+            "eligible_count >= 0 AND stored_count >= 0",
+            name="ck_run_counts_non_negative",
+        ),
+        CheckConstraint(
+            "stored_count <= eligible_count",
+            name="ck_run_stored_within_eligible",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(reasons) = 'array' AND NOT jsonb_path_exists("
+            "reasons, 'strict $[*] ? (@.type() != \"string\")')",
+            name="ck_run_reasons_strings",
+        ),
+        CheckConstraint(
+            "(top_score IS NULL OR (top_score >= 0 AND top_score <= 1)) "
+            "AND (margin IS NULL OR (margin >= 0 AND margin <= 1))",
+            name="ck_run_score_range",
+        ),
+        # An unavailable score is none, never zero, and it is none exactly
+        # where no similarity was computed.
+        CheckConstraint(
+            "(outcome IN ('no_candidates', 'insufficient_text')) = "
+            "(top_score IS NULL) AND "
+            "(outcome IN ('no_candidates', 'insufficient_text')) = "
+            "(margin IS NULL)",
+            name="ck_run_scores_exactly_when_scored",
+        ),
+        # At most one settled run per event and version.
+        Index(
+            "uq_run_one_settled_per_event_version",
+            "event_id",
+            "matcher_version",
+            unique=True,
+            postgresql_where=text("stored_count > 0"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid4
+    )
+    event_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("progress_events.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    matcher_version: Mapped[str] = mapped_column(
+        String(100), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    outcome: Mapped[str] = mapped_column(String(50), nullable=False)
+    reasons: Mapped[list] = mapped_column(JSONB, nullable=False)
+    top_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 5))
+    margin: Mapped[Decimal | None] = mapped_column(Numeric(6, 5))
+    eligible_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    stored_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        nullable=False,
+    )
+
+    event: Mapped["ProgressEvent"] = relationship()
+
+
 class ReviewDecision(Base):
     __tablename__ = "review_decisions"
     __table_args__ = (
@@ -396,6 +575,19 @@ class ReviewDecision(Base):
             name="ck_review_decision",
         ),
         Index("ix_review_event_decided", "event_id", "decided_at"),
+        # An event can be approved once. The service's event lock and
+        # already-approved check come first; this is the independent
+        # safeguard. Rejections and clarifications are unrestricted.
+        Index(
+            "uq_review_one_approval_per_event",
+            "event_id",
+            unique=True,
+            postgresql_where=text("decision = 'approved'"),
+        ),
+        CheckConstraint(
+            regression_acknowledgement_check_sql(),
+            name="ck_review_regression_acknowledgements",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -415,6 +607,11 @@ class ReviewDecision(Base):
     decided_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
         nullable=False,
+    )
+    # none_as_null: an absent acknowledgement is SQL NULL, never the JSON
+    # value null, so "no regression" stores no value at all.
+    regression_acknowledgements: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
     )
 
     event: Mapped["ProgressEvent"] = relationship()

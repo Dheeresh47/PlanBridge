@@ -24,6 +24,7 @@ from alembic.script import ScriptDirectory
 
 REVISION = "268e19f0b518"
 PARENT = "0e8b1dbb8b0e"
+LATER_HEAD = "a7c3e91d4b26"
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_DIR.parent / "alembic.ini"
@@ -69,12 +70,22 @@ class TestRevisionChain:
         assert f"revision: str = '{REVISION}'" in migration_source
         assert f"= '{PARENT}'" in migration_source
 
-    def test_it_is_the_only_head(self):
+    def test_it_is_in_the_history_and_nothing_branches_from_it(self):
         script_directory = ScriptDirectory.from_config(
             Config(str(ALEMBIC_INI))
         )
 
-        assert script_directory.get_heads() == [REVISION]
+        # A later revision (a7c3e91d4b26) now sits on top. This revision
+        # must still be in the single linear history, with exactly one
+        # child, and the history must still have exactly one head.
+        children = [
+            revision.revision
+            for revision in script_directory.walk_revisions()
+            if revision.down_revision == REVISION
+        ]
+
+        assert children == [LATER_HEAD]
+        assert script_directory.get_heads() == [LATER_HEAD]
 
     def test_the_history_is_linear(self):
         script_directory = ScriptDirectory.from_config(
@@ -85,7 +96,7 @@ class TestRevisionChain:
             for revision in script_directory.walk_revisions()
         ]
 
-        assert revisions == [REVISION, PARENT, "47f8534a1543"]
+        assert revisions == [LATER_HEAD, REVISION, PARENT, "47f8534a1543"]
 
 
 class TestUpgradeContents:
