@@ -7,6 +7,7 @@ rules with plain values, so these run in the unit tier.
 
 import ast
 import copy
+import itertools
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -17,7 +18,9 @@ from app import approval_rules as rules
 from app.approval_rules import (
     ApprovalPlan,
     Evidence,
+    FieldWrite,
     Refusal,
+    Regression,
     StoredState,
     audit_states,
     compute_regressions,
@@ -1091,3 +1094,445 @@ class TestModuleIsPure:
             "acknowledgement_mismatch",
             "stale_report",
         }
+
+
+# ---------------------------------------------- audit hardening (F1 to F3)
+
+
+def good_plan():
+    return plan(run(stored("in_progress", 10), event(None, 20)))
+
+
+def write(field, before, after):
+    return FieldWrite(field, before, after)
+
+
+class TestApprovalPlanValidatesItself:
+    def test_a_plan_from_evaluation_is_valid(self):
+        for stored_state, evidence, ack in (
+            (stored("in_progress", 10), event(None, 20), None),
+            (stored("not_started", None), event("blocked", 25), None),
+            (stored("completed", 100), event("in_progress", 40), BOTH),
+        ):
+            assert isinstance(run(stored_state, evidence, ack), ApprovalPlan)
+
+    def test_a_hand_built_valid_plan_is_accepted(self):
+        built = ApprovalPlan(
+            (
+                write("current_progress", D("100"), D("40")),
+                write("status", "completed", "in_progress"),
+            ),
+            (
+                Regression(
+                    "progress_decrease", "current_progress", "100.00", "40.00"
+                ),
+                Regression(
+                    "completion_withdrawn", "status", "completed",
+                    "in_progress",
+                ),
+            ),
+        )
+
+        assert built.fields == ("current_progress", "status")
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            "planned_start", "planned_finish", "planned_progress",
+            "external_id", "name", "description", "id", "project_id",
+            "source_metadata", "regression_acknowledgements", "selection",
+            "", "Status",
+        ],
+    )
+    def test_a_field_that_may_not_be_written_is_refused(self, field):
+        # Values that would be valid for a writable field, so only the
+        # field name can be what refuses it.
+        for before, after in (
+            ("in_progress", "blocked"),
+            (D("10"), D("20")),
+        ):
+            with pytest.raises(ValueError):
+                ApprovalPlan((write(field, before, after),), ())
+
+    def test_a_field_written_twice_is_refused(self):
+        with pytest.raises(ValueError):
+            ApprovalPlan(
+                (
+                    write("current_progress", D("1"), D("2")),
+                    write("current_progress", D("1"), D("3")),
+                ),
+                (),
+            )
+
+    def test_a_plan_that_writes_nothing_is_refused(self):
+        with pytest.raises(ValueError):
+            ApprovalPlan((), ())
+
+    @pytest.mark.parametrize(
+        "bad_write",
+        [
+            write("current_progress", 10.0, D("20")),
+            write("current_progress", D("10"), 20.0),
+            write("current_progress", D("10"), None),
+            write("current_progress", D("10"), D("101")),
+            write("current_progress", D("NaN"), D("20")),
+            write("current_progress", D("10"), D("20.001")),
+            write("current_progress", "10.00", D("20")),
+            write("status", None, "blocked"),
+            write("status", "in_progress", None),
+            write("status", "in_progress", "unknown"),
+            write("status", "in_progress", "done"),
+            write("status", "nope", "blocked"),
+            write("status", 5, "blocked"),
+            "not a write",
+        ],
+        ids=str,
+    )
+    def test_a_value_of_the_wrong_type_or_range_is_refused(self, bad_write):
+        with pytest.raises(ValueError):
+            ApprovalPlan((bad_write,), ())
+
+    def test_a_status_before_value_of_unknown_is_a_real_stored_value(self):
+        built = ApprovalPlan(
+            (write("status", "unknown", "in_progress"),), ()
+        )
+
+        assert built.fields == ("status",)
+
+    @pytest.mark.parametrize(
+        "regressions",
+        [
+            pytest.param(
+                (
+                    Regression(
+                        "progress_decrease", "current_progress", "20.00",
+                        "10.00",
+                    ),
+                ),
+                id="a regression the writes do not imply",
+            ),
+            pytest.param(
+                (
+                    Regression(
+                        "progress_decrease", "current_progress", "10.00",
+                        "20.00",
+                    ),
+                ),
+                id="wrong direction",
+            ),
+            pytest.param(["not a tuple"], id="a list"),
+            pytest.param(("not a regression",), id="not a Regression"),
+        ],
+    )
+    def test_regressions_must_be_exactly_those_the_writes_imply(
+        self, regressions
+    ):
+        with pytest.raises(ValueError):
+            ApprovalPlan(
+                (write("current_progress", D("10"), D("20")),), regressions
+            )
+
+    def test_a_missing_regression_is_refused(self):
+        with pytest.raises(ValueError):
+            ApprovalPlan(
+                (write("current_progress", D("100"), D("40")),), ()
+            )
+
+    def test_writes_must_be_a_tuple(self):
+        with pytest.raises(ValueError):
+            ApprovalPlan([write("status", "in_progress", "blocked")], ())
+
+    def test_audit_states_refuses_anything_but_a_plan(self):
+        with pytest.raises(ValueError):
+            audit_states("plan", None, SELECTION)
+
+
+class TestAuditAcknowledgementMustMatchThePlan:
+    """F1: the audit copy may only be the authorisation the plan needs."""
+
+    def regressing(self):
+        return plan(
+            run(stored("completed", 100), event("in_progress", 40), BOTH)
+        )
+
+    def test_exact_acknowledgement_is_accepted_and_copied(self):
+        result = audit_states(self.regressing(), BOTH, SELECTION)
+
+        assert result.after_state["regression_acknowledgements"] == BOTH
+
+    def test_an_acknowledgement_for_a_plan_with_no_regression_is_refused(self):
+        with pytest.raises(ValueError):
+            audit_states(
+                good_plan(), {"current_progress": PROGRESS}, SELECTION
+            )
+
+    def test_no_acknowledgement_for_a_regressing_plan_is_refused(self):
+        with pytest.raises(ValueError):
+            audit_states(self.regressing(), None, SELECTION)
+
+    @pytest.mark.parametrize(
+        "ack",
+        [
+            {"current_progress": PROGRESS},
+            {"status": STATUS},
+            {"current_progress": ack_entry(PROGRESS, previous_value="90.00"),
+             "status": STATUS},
+            {"current_progress": PROGRESS,
+             "status": ack_entry(STATUS, proposed_value="blocked")},
+            {},
+            [],
+        ],
+        ids=[
+            "only progress", "only status", "wrong previous value",
+            "wrong proposed value", "empty object", "array",
+        ],
+    )
+    def test_a_partial_or_different_acknowledgement_is_refused(self, ack):
+        with pytest.raises(ValueError):
+            audit_states(self.regressing(), ack, SELECTION)
+
+    def test_the_audit_check_is_the_evaluation_check(self):
+        """Whatever evaluation refuses, the audit builder refuses too."""
+        for ack in (None, {"status": STATUS}, {"current_progress": PROGRESS}):
+            evaluated = run(
+                stored("completed", 100), event("in_progress", 40), ack
+            )
+            assert isinstance(evaluated, Refusal)
+
+            with pytest.raises(ValueError):
+                audit_states(self.regressing(), ack, SELECTION)
+
+
+class TestAuditSelectionIsStrict:
+    """F2: exactly the approved shape, types and consistency."""
+
+    @pytest.mark.parametrize(
+        "selection",
+        [
+            {"stored_candidate": True, "stored_rank": 1},
+            {"stored_candidate": True, "stored_rank": 7},
+            {"stored_candidate": False, "stored_rank": None},
+        ],
+    )
+    def test_the_approved_shapes_are_accepted(self, selection):
+        result = audit_states(good_plan(), None, selection)
+
+        assert result.after_state["selection"] == selection
+
+    @pytest.mark.parametrize(
+        "selection",
+        [
+            pytest.param({"stored_candidate": "yes", "stored_rank": 1}, id="string flag"),
+            pytest.param({"stored_candidate": 1, "stored_rank": 1}, id="int flag"),
+            pytest.param({"stored_candidate": None, "stored_rank": None}, id="null flag"),
+            pytest.param({"stored_candidate": True, "stored_rank": 0}, id="rank zero"),
+            pytest.param({"stored_candidate": True, "stored_rank": -5}, id="negative rank"),
+            pytest.param({"stored_candidate": True, "stored_rank": 1.0}, id="float rank"),
+            pytest.param({"stored_candidate": True, "stored_rank": "1"}, id="string rank"),
+            pytest.param({"stored_candidate": True, "stored_rank": True}, id="bool rank"),
+            pytest.param({"stored_candidate": True, "stored_rank": None}, id="candidate without rank"),
+            pytest.param({"stored_candidate": False, "stored_rank": 1}, id="rank without candidate"),
+            pytest.param({"stored_candidate": False, "stored_rank": 0}, id="non-candidate with rank"),
+            pytest.param({"stored_candidate": True}, id="missing rank"),
+            pytest.param({"stored_rank": 1}, id="missing flag"),
+            pytest.param({}, id="empty"),
+            pytest.param(
+                {"stored_candidate": True, "stored_rank": 1, "extra": 1},
+                id="extra key",
+            ),
+            pytest.param(None, id="None"),
+            pytest.param([], id="list"),
+            pytest.param("selection", id="string"),
+        ],
+    )
+    def test_everything_else_is_refused(self, selection):
+        with pytest.raises(ValueError):
+            audit_states(good_plan(), None, selection)
+
+    def test_the_helper_always_produces_an_accepted_selection(self):
+        for candidates, chosen in (
+            ([("a", 1), ("b", 2)], "b"),
+            ([("a", 1)], "z"),
+            ([], "a"),
+        ):
+            audit_states(
+                good_plan(), None, selection_record(chosen, candidates)
+            )
+
+
+# ------------------------------------------- the exhaustive independent grid
+
+STATUS_GRID = (
+    "not_started", "in_progress", "completed", "blocked", "on_hold", "unknown",
+)
+PROGRESS_GRID = (None, D("0"), D("0.01"), D("40"), D("99.99"), D("100"))
+
+
+def oracle_conflict(status, progress):
+    """K1 to K3 as the contract states them; written independently."""
+    if status is None or progress is None:
+        return None
+
+    if status == "completed" and progress < 100:
+        return "K1"
+
+    if status == "not_started" and progress > 0:
+        return "K2"
+
+    if status == "in_progress" and progress == 100:
+        return "K3"
+
+    return None
+
+
+def oracle(stored_status, stored_progress, event_status, event_progress):
+    """
+    The expected outcome, derived from the contract text and not from the
+    module: refusal reason and condition, or the written fields and the
+    regressions.
+    """
+    condition = oracle_conflict(event_status, event_progress)
+
+    if condition:
+        return ("evidence_conflict", condition)
+
+    written_status = (
+        event_status if event_status not in (None, "unknown") else None
+    )
+
+    if written_status is None and event_progress is None:
+        return ("nothing_to_write", None)
+
+    resulting_status = written_status or stored_status
+    resulting_progress = (
+        event_progress if event_progress is not None else stored_progress
+    )
+    condition = oracle_conflict(resulting_status, resulting_progress)
+
+    if condition:
+        return ("resulting_state_conflict", condition)
+
+    regressions = []
+
+    if (
+        event_progress is not None
+        and stored_progress is not None
+        and event_progress < stored_progress
+    ):
+        regressions.append("current_progress")
+
+    if (
+        written_status is not None
+        and stored_status == "completed"
+        and written_status != "completed"
+    ):
+        regressions.append("status")
+
+    written = sorted(
+        (["current_progress"] if event_progress is not None else [])
+        + (["status"] if written_status else [])
+    )
+
+    return ("plan", tuple(sorted(regressions)), tuple(written))
+
+
+def exact_acknowledgement(regressions, stored_progress, written_status, progress):
+    entries = {}
+
+    if "current_progress" in regressions:
+        entries["current_progress"] = {
+            "type": "progress_decrease",
+            "field": "current_progress",
+            "previous_value": format(stored_progress, ".2f"),
+            "proposed_value": format(progress, ".2f"),
+            "reason": "Reviewer checked the source.",
+        }
+
+    if "status" in regressions:
+        entries["status"] = {
+            "type": "completion_withdrawn",
+            "field": "status",
+            "previous_value": "completed",
+            "proposed_value": written_status,
+            "reason": "Reviewer checked the source.",
+        }
+
+    return entries or None
+
+
+class TestExhaustiveGridAgainstAnIndependentOracle:
+    def test_the_grid_has_the_expected_size(self):
+        grid = list(
+            itertools.product(
+                STATUS_GRID, PROGRESS_GRID, (None, *STATUS_GRID), PROGRESS_GRID
+            )
+        )
+
+        assert len(grid) == 1512
+
+    def test_every_combination_agrees_with_the_oracle(self):
+        mismatches = []
+
+        for stored_status, stored_progress, event_status, event_progress in (
+            itertools.product(
+                STATUS_GRID, PROGRESS_GRID, (None, *STATUS_GRID), PROGRESS_GRID
+            )
+        ):
+            expected = oracle(
+                stored_status, stored_progress, event_status, event_progress
+            )
+            stored_state = StoredState(stored_status, stored_progress)
+            evidence = Evidence(event_status, event_progress, None)
+            key = (stored_status, stored_progress, event_status, event_progress)
+
+            if expected[0] != "plan":
+                result = evaluate_approval(stored_state, evidence, None, None)
+                reason, condition = expected
+
+                if not (
+                    isinstance(result, Refusal)
+                    and result.reason == reason
+                    and result.evidence.get("condition") == condition
+                ):
+                    mismatches.append((key, expected, result))
+
+                continue
+
+            _, regressions, written = expected
+            written_status = (
+                event_status if event_status not in (None, "unknown") else None
+            )
+            ack = exact_acknowledgement(
+                regressions, stored_progress, written_status, event_progress
+            )
+            result = evaluate_approval(stored_state, evidence, ack, None)
+
+            if not (
+                isinstance(result, ApprovalPlan)
+                and tuple(sorted(result.fields)) == written
+                and tuple(sorted(r.field for r in result.regressions))
+                == regressions
+            ):
+                mismatches.append((key, expected, result))
+                continue
+
+            without = evaluate_approval(stored_state, evidence, None, None)
+
+            if regressions:
+                if not (
+                    isinstance(without, Refusal)
+                    and without.reason == rules.REGRESSION_NOT_ACKNOWLEDGED
+                ):
+                    mismatches.append((key, "needs an acknowledgement", without))
+            elif not isinstance(without, ApprovalPlan):
+                mismatches.append((key, "needs none", without))
+
+            # The audit record built from the plan describes exactly it.
+            states = audit_states(result, ack, SELECTION)
+
+            if set(states.before_state) != set(written) or not (
+                set(written) <= set(states.after_state)
+            ):
+                mismatches.append((key, "audit fields", states))
+
+        assert mismatches == []

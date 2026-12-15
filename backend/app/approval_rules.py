@@ -181,12 +181,79 @@ class Regression:
     proposed_value: str
 
 
+def _regressions_from_writes(
+    writes: tuple[FieldWrite, ...],
+) -> tuple[Regression, ...]:
+    """The regressions implied by a set of writes, progress first."""
+    by_field = {write.field: write for write in writes}
+    progress = by_field.get(PROGRESS_FIELD)
+    status = by_field.get(STATUS_FIELD)
+
+    return compute_regressions(
+        StoredState(
+            status.before if status is not None else "unknown",
+            progress.before if progress is not None else None,
+        ),
+        status.after if status is not None else None,
+        progress.after if progress is not None else None,
+    )
+
+
 @dataclass(frozen=True)
 class ApprovalPlan:
-    """Exactly what an approval would write, and nothing else."""
+    """
+    Exactly what an approval would write, and nothing else.
+
+    Self-validating, so a plan that could not come from `evaluate_approval`
+    cannot be built: only the two writable fields, each at most once, at
+    least one of them, with values of the right type, and with the
+    regressions the writes imply and no others.
+    """
 
     writes: tuple[FieldWrite, ...]
     regressions: tuple[Regression, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.writes, tuple) or not isinstance(
+            self.regressions, tuple
+        ):
+            raise ValueError("writes and regressions must be tuples")
+
+        if not self.writes:
+            raise ValueError("an approval plan must write at least one field")
+
+        seen = set()
+
+        for write in self.writes:
+            if not isinstance(write, FieldWrite):
+                raise ValueError(f"not a FieldWrite: {write!r}")
+
+            if write.field not in WRITABLE_FIELDS:
+                raise ValueError(f"field may not be written: {write.field!r}")
+
+            if write.field in seen:
+                raise ValueError(f"field written twice: {write.field!r}")
+
+            seen.add(write.field)
+
+            if write.field == PROGRESS_FIELD:
+                _check_progress(write.before, "progress before")
+                _check_progress(write.after, "progress after")
+
+                if write.after is None:
+                    raise ValueError("progress after is required")
+            else:
+                _check_status(write.before, "status before", allow_none=False)
+                _check_status(write.after, "status after", allow_none=False)
+
+                if write.after == "unknown":
+                    raise ValueError("a status of unknown is never written")
+
+        if not all(isinstance(r, Regression) for r in self.regressions):
+            raise ValueError("regressions must be Regression values")
+
+        if self.regressions != _regressions_from_writes(self.writes):
+            raise ValueError("regressions do not match the writes")
 
     @property
     def fields(self) -> tuple[str, ...]:
@@ -223,7 +290,20 @@ def _conflict(status: str | None, progress: Decimal | None) -> str | None:
 
 
 def _is_visible_reason(value: str) -> bool:
-    """True where at least one character is neither space nor invisible."""
+    """
+    True where at least one character is neither space nor invisible.
+
+    "Invisible" is decided by Unicode category: whitespace, control, format
+    (which holds the zero-width characters), surrogate and the separators.
+
+    **Known edge, accepted 2026-12-15:** a few characters draw nothing yet
+    belong to other categories, so a reason made only of one passes here and
+    in the database CHECK. Examples: U+2800 Braille pattern blank (So),
+    U+3164 Hangul filler (Lo), U+115F Hangul choseong filler (Lo) and U+034F
+    combining grapheme joiner (Mn). The set is open-ended, so no rule is
+    complete, and no explicit character list is kept. The reviewer remains
+    the control on what a reason says.
+    """
     return any(
         not character.isspace()
         and unicodedata.category(character) not in _INVISIBLE_CATEGORIES
@@ -515,6 +595,29 @@ def selection_record(
     return {"stored_candidate": rank is not None, "stored_rank": rank}
 
 
+def _check_selection(selection: Any) -> None:
+    """Require exactly the approved shape, types and consistency."""
+    if not isinstance(selection, dict) or set(selection) != {
+        "stored_candidate",
+        "stored_rank",
+    }:
+        raise ValueError("selection has the wrong keys")
+
+    candidate = selection["stored_candidate"]
+    rank = selection["stored_rank"]
+
+    if not isinstance(candidate, bool):
+        raise ValueError("stored_candidate must be a bool")
+
+    if rank is not None and (
+        isinstance(rank, bool) or not isinstance(rank, int) or rank < 1
+    ):
+        raise ValueError("stored_rank must be None or an integer of 1 or more")
+
+    if candidate != (rank is not None):
+        raise ValueError("stored_rank is set exactly when a stored candidate")
+
+
 def _state_value(value: str | Decimal | None) -> str | None:
     return progress_text(value) if isinstance(value, Decimal) else value
 
@@ -533,13 +636,20 @@ def audit_states(
     `selection` always appears. Neither reserved key is a field of the
     activity. Inputs are not mutated and the result shares nothing with them.
     """
-    if acknowledgements is not None and not is_valid_acknowledgement(
-        acknowledgements
-    ):
-        raise ValueError("acknowledgements are malformed")
+    if not isinstance(plan, ApprovalPlan):
+        raise ValueError("plan must be an ApprovalPlan")
 
-    if set(selection) != {"stored_candidate", "stored_rank"}:
-        raise ValueError("selection has the wrong keys")
+    # The acknowledgement must be the one this plan's regressions need, no
+    # more and no fewer, or the audit copy would describe an authorisation
+    # that did not happen.
+    refusal = _check_acknowledgement(plan.regressions, acknowledgements)
+
+    if refusal is not None:
+        raise ValueError(
+            f"acknowledgements do not match the plan: {refusal.reason}"
+        )
+
+    _check_selection(selection)
 
     before_state = {write.field: _state_value(write.before) for write in plan.writes}
     after_state = {write.field: _state_value(write.after) for write in plan.writes}
