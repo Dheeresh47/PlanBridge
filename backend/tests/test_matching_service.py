@@ -26,6 +26,7 @@ from app.matching_routing import NO_CANDIDATES, SINGLE_STRONG_CANDIDATE
 from app.matching_service import UnknownEvent, match_event
 from app.models import (
     AuditRecord,
+    MatchingRun,
     MatchResult,
     PlannedActivity,
     ProgressEvent,
@@ -108,7 +109,9 @@ class TestMatching:
         assert top.activity.external_id == "A-110"
         assert top.combined_score == Decimal("1.00000")
         assert "planbridge-matcher-4" in top.explanation
-        assert outcome.routing.outcome == SINGLE_STRONG_CANDIDATE
+        assert outcome.run.outcome == SINGLE_STRONG_CANDIDATE
+        assert outcome.run.stored_count == len(outcome.results)
+        assert outcome.run_written
 
     def test_candidates_come_only_from_the_events_project(self, db_session):
         seed(db_session, activities=(("Z-1", "Install roof membrane"),))
@@ -118,7 +121,7 @@ class TestMatching:
 
         assert {r.activity.project_id for r in outcome.results} == {project.id}
 
-    def test_it_writes_nothing_but_match_results(self, db_session):
+    def test_it_writes_nothing_but_runs_and_match_results(self, db_session):
         project, _, (event,) = seed(db_session)
         before = count(db_session, AuditRecord)
 
@@ -156,8 +159,12 @@ class TestGate:
 
         assert outcome.gate.outcome == gate
         assert outcome.results == ()
-        assert outcome.routing is None
+        assert outcome.run is None
+        assert not outcome.run_written
         assert not outcome.created
+        assert count(
+            db_session, MatchingRun, MatchingRun.event_id == event.id
+        ) == 0
         assert stored_for(db_session, event.id) == 0
 
 
@@ -171,10 +178,12 @@ class TestRepeats:
         second = match_event(db_session, event.id)
 
         assert not second.created
+        assert not second.run_written
         assert [r.id for r in second.results] == [r.id for r in first.results]
-        assert second.routing.outcome == first.routing.outcome
+        assert second.run.id == first.run.id
+        assert second.run.outcome == first.run.outcome
 
-    def test_routing_is_unavailable_once_the_schedule_has_changed(
+    def test_the_stored_outcome_stands_once_the_schedule_has_changed(
         self, db_session
     ):
         project, _, (event,) = seed(db_session)
@@ -191,14 +200,21 @@ class TestRepeats:
         second = match_event(db_session, event.id)
 
         assert [r.id for r in second.results] == [r.id for r in first.results]
-        assert second.routing is None
+        assert second.run.id == first.run.id
+        assert second.run.outcome == first.run.outcome
+        assert not second.run_written
+        assert count(
+            db_session, MatchingRun, MatchingRun.event_id == event.id
+        ) == 1
 
     def test_an_event_with_no_candidate_is_matched_later(self, db_session):
         project, _, (event,) = seed(db_session, activities=())
         first = match_event(db_session, event.id)
 
         assert first.results == ()
-        assert first.routing.outcome == NO_CANDIDATES
+        assert first.run.outcome == NO_CANDIDATES
+        assert first.run.sequence == 1
+        assert first.run_written
         assert not first.created
 
         db_session.add(
@@ -210,7 +226,11 @@ class TestRepeats:
         )
         db_session.flush()
 
-        assert match_event(db_session, event.id).created
+        second = match_event(db_session, event.id)
+
+        assert second.created
+        assert second.run.sequence == 2
+        assert second.run.outcome != NO_CANDIDATES
 
 
 @pytest.fixture
@@ -251,6 +271,9 @@ def committed(test_engine, test_database_url):
         try:
             cleanup.execute(
                 delete(MatchResult).where(MatchResult.event_id.in_(event_ids))
+            )
+            cleanup.execute(
+                delete(MatchingRun).where(MatchingRun.event_id.in_(event_ids))
             )
             cleanup.execute(
                 delete(ProgressEvent).where(ProgressEvent.id.in_(event_ids))
