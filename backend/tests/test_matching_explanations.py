@@ -8,8 +8,10 @@ of probability language.
 import re
 from uuid import UUID
 
+import pytest
+
 from app.matching import CandidateActivity, score_candidates
-from app.matching_config import current_matcher_config
+from app.matching_config import get_matcher_config
 from app.matching_explanations import (
     EVIDENCE_DISCLAIMER,
     NO_SIMILARITY_COMPUTED,
@@ -19,7 +21,19 @@ from app.matching_explanations import (
 )
 from app.matching_routing import route
 
-CONFIG = current_matcher_config()
+CONFIG = get_matcher_config("planbridge-matcher-1")
+
+@pytest.fixture(autouse=True)
+def matcher_1_is_current(monkeypatch):
+    """
+    These tests assert mechanics and hand-worked figures under matcher-1.
+
+    Matcher-4's default behaviour is covered in test_matcher_promotion.py.
+    """
+    monkeypatch.setattr(
+        "app.matching_config.CURRENT_MATCHER_VERSION", "planbridge-matcher-1"
+    )
+
 
 #: Words that would present a ranking score as a calibrated probability.
 BANNED = (

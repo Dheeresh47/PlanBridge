@@ -36,10 +36,10 @@ from dataclasses import dataclass, field, replace
 from typing import Mapping, Sequence
 
 from app.matching_config import (
-    CURRENT_MATCHER_VERSION,
+    MATCHER_VERSION_1,
     MatcherConfig,
     config_fingerprint,
-    current_matcher_config,
+    get_matcher_config,
 )
 from app.matching_routing import route
 from evaluation.evidence import EvidenceCache, build_evidence_cache, result_for
@@ -151,7 +151,8 @@ def grid_configurations(
     varies. Candidates are marked provisional, because none of them has
     been selected yet.
     """
-    base = base or current_matcher_config()
+    # This round started from version 1, whatever the default becomes.
+    base = base or get_matcher_config(MATCHER_VERSION_1)
 
     configurations: list[MatcherConfig] = []
 
@@ -500,7 +501,7 @@ def run_development_search(
     evaluation_seconds = time.perf_counter() - started
 
     counts = dataset.counts
-    base_config = base or current_matcher_config()
+    base_config = base or get_matcher_config(MATCHER_VERSION_1)
 
     return DevelopmentSearchReport(
         split=dataset.split,
@@ -514,9 +515,7 @@ def run_development_search(
             "negatives": counts.negatives,
             "textless_negatives": counts.textless_negatives,
         },
-        base_matcher_version=(
-            CURRENT_MATCHER_VERSION if base is None else base_config.version
-        ),
+        base_matcher_version=base_config.version,
         base_fingerprint=config_fingerprint(base_config),
         grid_size=len(grid),
         outcomes=tuple(outcomes),

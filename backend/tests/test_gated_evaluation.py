@@ -627,7 +627,7 @@ class TestNoMatchingEvidenceForHeldOrBlockedReports:
         from evaluation.gated_search import (
             evaluate_configuration_across_envelope,
         )
-        from app.matching_config import current_matcher_config
+        from app.matching_config import get_matcher_config
 
         cache = build_evidence_cache(dataset)
         admitted = {
@@ -635,7 +635,10 @@ class TestNoMatchingEvidenceForHeldOrBlockedReports:
             for end in ENVELOPE_ENDS
         }
         outcome = evaluate_configuration_across_envelope(
-            dataset, cache, current_matcher_config(), admitted
+            dataset,
+            cache,
+            get_matcher_config("planbridge-matcher-1"),
+            admitted,
         )
 
         for end in ENVELOPE_ENDS:
@@ -740,17 +743,14 @@ class TestFrozenSelection:
             "3531abb9325096c53ecb28212167e16ffda93ca6474cba96d1a74f58e4d27806"
         )
 
-    def test_it_is_not_yet_the_default(self):
-        # Freezing records a configuration; promoting it to the default is
-        # a separate decision, because it changes what every future match
-        # is scored with.
+    def test_it_is_not_the_default(self):
+        # The default is the revised round's selection, promoted on its own
+        # decision; this round's selection failed its held-out run.
         from app.matching_config import (
             CURRENT_MATCHER_VERSION,
-            MATCHER_VERSION_1,
             SELECTED_MATCHER_VERSION,
         )
 
-        assert CURRENT_MATCHER_VERSION == MATCHER_VERSION_1
         assert SELECTED_MATCHER_VERSION != CURRENT_MATCHER_VERSION
 
     @pytest.mark.slow

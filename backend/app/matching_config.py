@@ -317,12 +317,11 @@ def locator_registry_for(version: str) -> tuple[str, str] | None:
 
     return MATCHER_LOCATOR_REGISTRIES.get(version)
 
-#: Still version 1. Freezing a selected configuration records it; making
-#: it the default is a separate decision, because it changes what every
-#: future match is scored with and the matching tests encode the
-#: provisional weights. The held-out run names its configuration
-#: explicitly rather than relying on this default.
-CURRENT_MATCHER_VERSION = MATCHER_VERSION_1
+#: Version 4, promoted 2026-12-14 as its own decision, after it passed the
+#: held-out run. That run used synthetic data, so promotion licenses no
+#: claim about real reports. Evaluation rounds that started from version 1
+#: name it explicitly and do not read this default.
+CURRENT_MATCHER_VERSION = MATCHER_VERSION_4
 
 #: The configuration the **first gated** development search selected and
 #: froze. Deliberately left pointing at version 2: that round ran, its
@@ -333,9 +332,8 @@ SELECTED_MATCHER_VERSION = MATCHER_VERSION_2
 #: The configuration the **revised** development search selected, frozen
 #: at Phase C step 6. The held-out run under seed H evaluates this one.
 #:
-#: It is not held-out validated: no held-out run has happened under it,
-#: and it must not be described as evaluation-approved end to end until
-#: one has.
+#: It passed that run; see the contract's recorded held-out result of
+#: 2026-12-13.
 REVISED_SELECTED_MATCHER_VERSION = MATCHER_VERSION_4
 
 

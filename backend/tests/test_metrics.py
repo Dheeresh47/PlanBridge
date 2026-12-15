@@ -21,7 +21,7 @@ from app.matching import (
     ScoredCandidate,
     ScoringResult,
 )
-from app.matching_config import current_matcher_config
+from app.matching_config import get_matcher_config
 from app.matching_routing import (
     AMBIGUOUS,
     INSUFFICIENT_TEXT,
@@ -48,7 +48,7 @@ from evaluation.metrics import (
     wilson_interval,
 )
 
-CONFIG = current_matcher_config()
+CONFIG = get_matcher_config("planbridge-matcher-1")
 
 TRUTH = UUID(int=1)
 OTHER = UUID(int=2)

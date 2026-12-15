@@ -17,9 +17,8 @@ from uuid import UUID
 import pytest
 
 from app.matching_config import (
-    CURRENT_MATCHER_VERSION,
     config_fingerprint,
-    current_matcher_config,
+    get_matcher_config,
 )
 from evaluation.development_search import (
     ACCEPT_FLOORS,
@@ -91,7 +90,7 @@ def metrics_report(
     false_claims = round(fsmr * claims)
 
     return MetricsReport(
-        matcher_version=version or CURRENT_MATCHER_VERSION,
+        matcher_version=version or "planbridge-matcher-1",
         counts=MetricCounts(
             events=EVENTS,
             positives=positives,
@@ -131,7 +130,7 @@ def metrics_report(
 def empty_metrics_report():
     """Every denominator empty, so every rate is unavailable."""
     return MetricsReport(
-        matcher_version=CURRENT_MATCHER_VERSION,
+        matcher_version="planbridge-matcher-1",
         counts=MetricCounts(
             events=0, positives=0, negatives=0, textless=0, strong_claims=0
         ),
@@ -165,7 +164,7 @@ def outcome(
     **rates,
 ):
     config = dataclasses.replace(
-        current_matcher_config(),
+        get_matcher_config("planbridge-matcher-1"),
         version=grid_version(fuzzy_weight, accept_floor, margin, candidate_floor),
         fuzzy_weight=fuzzy_weight,
         tfidf_weight=round(1.0 - fuzzy_weight, 2),
@@ -233,7 +232,7 @@ class TestGrid:
             )
 
     def test_unsearched_fields_are_inherited_unchanged(self):
-        base = current_matcher_config()
+        base = get_matcher_config("planbridge-matcher-1")
 
         for config in grid_configurations():
             assert config.stored_candidates == base.stored_candidates
@@ -402,7 +401,7 @@ class TestSelection:
 
     def test_an_eligible_outcome_with_unavailable_metrics_is_an_error(self):
         broken = ConfigurationOutcome(
-            config=current_matcher_config(),
+            config=get_matcher_config("planbridge-matcher-1"),
             report=empty_metrics_report(),
             rejections=(),
         )
@@ -466,7 +465,7 @@ class TestNoEligibleConfiguration:
         report = run_development_search(
             configurations=[
                 dataclasses.replace(
-                    current_matcher_config(),
+                    get_matcher_config("planbridge-matcher-1"),
                     version="accept-floor-one",
                     accept_floor=1.0,
                     margin=0.10,
@@ -495,7 +494,7 @@ class TestNoEligibleConfiguration:
 class TestDatasetGuard:
     def test_the_development_split_is_what_the_search_reports(self):
         report = run_development_search(
-            configurations=[current_matcher_config()]
+            configurations=[get_matcher_config("planbridge-matcher-1")]
         )
 
         assert report.split == DEVELOPMENT
@@ -576,9 +575,9 @@ class TestReportCompleteness:
             )
 
     def test_report_records_provenance_and_the_rule(self, small_report):
-        assert small_report.base_matcher_version == CURRENT_MATCHER_VERSION
+        assert small_report.base_matcher_version == "planbridge-matcher-1"
         assert small_report.base_fingerprint == config_fingerprint(
-            current_matcher_config()
+            get_matcher_config("planbridge-matcher-1")
         )
         assert small_report.selection_rule == SELECTION_RULE
 

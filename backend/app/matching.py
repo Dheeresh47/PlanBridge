@@ -22,7 +22,7 @@ from rapidfuzz import fuzz
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from app.locator import LocatorVerdict, locator_verdict
-from app.locator_lexicon import LocatorRegistry
+from app.locator_lexicon import LocatorRegistry, locator_registry
 from app.matching_config import (
     MATCHER_CONFIGS,
     MATCHER_LOCATOR_REGISTRIES,
@@ -217,6 +217,9 @@ def score_candidates(
 
     `candidates` must already be restricted to the event's own project; this
     function does not know about projects and performs no eligibility check.
+
+    Where the configuration declares a locator registry, the frozen one is
+    loaded and `event_text`, as written, is read against it.
     """
     config = config or current_matcher_config()
 
@@ -250,7 +253,16 @@ def score_candidates(
         named_activity=named_activity,
         identifier_supplied=identifier_supplied,
         config=config,
+        **_locator_arguments(event_text, config),
     )
+
+
+def _locator_arguments(event_text: str | None, config: MatcherConfig) -> dict:
+    """The statement and registry, where this version reads one."""
+    if config.version not in MATCHER_LOCATOR_REGISTRIES:
+        return {}
+
+    return {"statement": event_text or "", "registry": locator_registry()}
 
 
 def assemble_result(

@@ -53,6 +53,18 @@ def with_floor(candidate_floor: float, **overrides):
     )
 
 
+@pytest.fixture(autouse=True)
+def matcher_1_is_current(monkeypatch):
+    """
+    These tests assert mechanics and hand-worked figures under matcher-1.
+
+    Matcher-4's default behaviour is covered in test_matcher_promotion.py.
+    """
+    monkeypatch.setattr(
+        "app.matching_config.CURRENT_MATCHER_VERSION", "planbridge-matcher-1"
+    )
+
+
 ROOF = activity("A-110", "Install roof membrane")
 FOUNDATION = activity("A-101", "Pour foundation slab")
 GLAZING = activity("A-120", "Install window glazing")

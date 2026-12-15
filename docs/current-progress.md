@@ -13,8 +13,10 @@ in this project to pass. The pessimistic bound was **0.0464 against the
 figures are in the contract under "Recorded held-out result, 2026-12-13"
 and in `docs/phase-c-step7-held-out-report.txt`.
 
-**`planbridge-matcher-4` is still not the default.** Promotion is a
-separate, explicit decision. See "The exact next step" in section 6.
+**Since that verification (2026-12-14):** the permitted-update policy was
+frozen and committed (`5584133`); `planbridge-matcher-4` was promoted to the
+default; and a matching service exists in `backend/app/matching_service.py`.
+See "The exact next step" in section 6.
 
 The working tree is clean apart from the three untracked investigation
 documents, which are deliberately not tracked.
@@ -2019,10 +2021,13 @@ import), `179c67b` (initial schema), `b999ee4` (the project contract).
 
 | Component | Status |
 |---|---|
-Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, the approval workflow that must call the guard, and a matching service that consults admission |
+Project-origin gate | **implemented and evaluated**: schema, models, migration `268e19f0b518`, the computed state, admission, review, correction, the approval-revalidation guard, and the gated evaluation that selected and froze `planbridge-matcher-2`. Still unimplemented: HTTP endpoints, and the approval workflow that must call the guard |
 `backend/evaluation/benchmark.py` | not written |
-Held-out evaluation | **ran once and failed**: the false-strong-match rate was 0.0605 at the pessimistic end against a 0.05 limit. Not rerun, nothing retuned. See section 2.12 |
-Revised round under the 2026-11-09 amendment | **implemented and unrunnable**: the locator rule and its routing, the frozen lexicon, the versioned vocabulary, the clustering estimator, the cluster bootstrap, the 600-cell grid, G1 to G5, P1 to P6, the three locator figures, the mechanism decomposition and the sensitivity re-cut are all committed. **Seeds D and H are not chosen and no dataset exists**, so the round cannot run: generation refuses with an error naming commit B2. See sections 2.13 to 2.16 |
+Held-out evaluation, first gated round | **ran once and FAILED**: 0.0605 at the pessimistic end against a 0.05 limit, under `planbridge-matcher-2` and seed `20261104`. Not rerun, nothing retuned. That result stands permanently. See section 2.12 |
+Held-out evaluation, revised round | **ran once and PASSED** (`f7e7f53`): `planbridge-matcher-4` met every gate at both envelope ends under seed H, pessimistic bound 0.0464 against the 0.05 limit. H is spent. See the contract's "Recorded held-out result, 2026-12-13" |
+Revised round under the 2026-11-09 amendment | **complete**: the locator rule and its routing, the frozen lexicon, the versioned vocabulary, the clustering estimator, the cluster bootstrap, the 600-cell grid, G1 to G5, P1 to P6, the three locator figures, the mechanism decomposition, the sensitivity re-cut, both seeds, the development search and the held-out run are all committed. See sections 2.13 to 2.16 |
+Matcher promotion | **done 2026-12-14**: `CURRENT_MATCHER_VERSION` is `planbridge-matcher-4`; the first-round searches now name matcher-1 explicitly. Contract: "Matcher promotion and the matching service" |
+Matching service | **done 2026-12-14**: `match_event` gates on origin, locks report then event, stores ranked results once per matcher version. The routing outcome is not stored |
 Human review workflow | not started |
 Approved updates and audit history | not started |
 Progress summaries | not started |
@@ -2042,6 +2047,17 @@ The six-step evaluation plan, with steps 1-5 done:
 
 ### The exact next step
 
+> **Update, 2026-12-14.** Batch B1 (policy, matcher promotion, matching
+> service) is written. **Next is B2:** match review plus transactional
+> approval and audit, under contract section 7, "Permitted update fields".
+> B2 starts with the `review_decisions.regression_acknowledgements`
+> migration. Two things to settle there: the proposed CHECK constraint does
+> not enforce an exact five-key entry or JSON scalar types, so the service
+> must validate them with tests and the constraint should be reassessed; and
+> the routing outcome is not stored, so review must either rescore or add
+> storage for it. The "open decision" and "still unbuilt" policy points
+> quoted below are closed.
+>
 > **PHASE C IS COMPLETE. THE HELD-OUT RUN PASSED.** There is no
 > pre-registered step left to authorize. What remains are decisions and
 > unbuilt application work, listed under "Not yet implemented" above.

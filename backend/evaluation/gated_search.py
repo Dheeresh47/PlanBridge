@@ -23,10 +23,10 @@ from typing import Mapping, Sequence
 from uuid import UUID
 
 from app.matching_config import (
-    CURRENT_MATCHER_VERSION,
+    MATCHER_VERSION_1,
     MatcherConfig,
     config_fingerprint,
-    current_matcher_config,
+    get_matcher_config,
 )
 from app.matching_routing import route
 from evaluation.development_search import (
@@ -398,8 +398,10 @@ def run_gated_development_search(
         },
         gate=gate,
         envelope=envelope_counts(observations),
-        base_matcher_version=CURRENT_MATCHER_VERSION,
-        base_fingerprint=config_fingerprint(current_matcher_config()),
+        base_matcher_version=MATCHER_VERSION_1,
+        base_fingerprint=config_fingerprint(
+            get_matcher_config(MATCHER_VERSION_1)
+        ),
         grid_size=len(grid),
         outcomes=tuple(outcomes),
         selected=select(outcomes),

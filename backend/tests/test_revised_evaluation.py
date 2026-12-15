@@ -1346,21 +1346,17 @@ class TestTheFrozenRevisedConfiguration:
             UNGATED_ACCEPT_FLOORS
         )
 
-    def test_it_is_neither_the_default_nor_the_first_round_s_selection(self):
+    def test_it_is_the_default_and_not_the_first_round_s_selection(self):
         from app.matching_config import (
             CURRENT_MATCHER_VERSION,
-            MATCHER_VERSION_1,
             REVISED_SELECTED_MATCHER_VERSION,
             SELECTED_MATCHER_VERSION,
         )
 
-        # Freezing records a configuration; promoting it is separate.
-        assert CURRENT_MATCHER_VERSION == MATCHER_VERSION_1
-        assert REVISED_SELECTED_MATCHER_VERSION != CURRENT_MATCHER_VERSION
+        assert CURRENT_MATCHER_VERSION == REVISED_SELECTED_MATCHER_VERSION
         # The first gated round's selection is left as it was: its
         # held-out run failed, and that constant records what failed.
         assert REVISED_SELECTED_MATCHER_VERSION != SELECTED_MATCHER_VERSION
-        assert SELECTED_MATCHER_VERSION == MATCHER_VERSION_2
 
     def test_it_is_not_held_out_validated(self):
         """

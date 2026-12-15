@@ -21,7 +21,7 @@ from app.matching import (
     ScoringResult,
     score_candidates,
 )
-from app.matching_config import current_matcher_config
+from app.matching_config import get_matcher_config
 from app.matching_routing import (
     AMBIGUOUS,
     INFORMATIONAL_REASONS,
@@ -35,7 +35,19 @@ from app.matching_routing import (
     route,
 )
 
-CONFIG = current_matcher_config()
+CONFIG = get_matcher_config("planbridge-matcher-1")
+
+
+@pytest.fixture(autouse=True)
+def matcher_1_is_current(monkeypatch):
+    """
+    These tests assert mechanics and hand-worked figures under matcher-1.
+
+    Matcher-4's default behaviour is covered in test_matcher_promotion.py.
+    """
+    monkeypatch.setattr(
+        "app.matching_config.CURRENT_MATCHER_VERSION", "planbridge-matcher-1"
+    )
 
 
 def activity(external_id, name="install roof membrane", index=1):

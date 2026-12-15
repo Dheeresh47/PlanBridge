@@ -23,7 +23,7 @@ from app.matching import (
     CandidateActivity,
     score_candidates,
 )
-from app.matching_config import current_matcher_config
+from app.matching_config import get_matcher_config
 from evaluation.evidence import (
     EvidenceCache,
     EvidenceCacheError,
@@ -47,7 +47,7 @@ from evaluation.synthetic_dataset import (
     TEXTLESS,
 )
 
-CONFIG = current_matcher_config()
+CONFIG = get_matcher_config("planbridge-matcher-1")
 
 GRID = [
     dataclasses.replace(
