@@ -18,7 +18,23 @@ frozen and committed (`5584133`); `planbridge-matcher-4` was promoted to the
 default; and a matching service exists in `backend/app/matching_service.py`.
 See "The exact next step" in section 6.
 
-The working tree is clean apart from the three untracked investigation
+**Update 2026-12-16 (B2, match review and approval).** The B2 milestone
+of this section is implemented in six local commits, none pushed:
+`705d244` (contract), `d405d8e` (schema), `21db61c` and `4eadf06` (the pure
+approval rules and their audit-input hardening), `09e0eb1` (matching runs),
+and the commit that carries this update, which adds
+`backend/app/review_service.py`. The service records review decisions and
+applies an approved update in one transaction, under the contract's lock
+order and refusal vocabulary. It supersedes the statements below that no
+approval workflow exists and that `revalidate_origin_for_approval` is
+uncalled: the service recomputes origin through `report_origin_state` and
+`admit` after taking the report in share mode, and does not call that
+guard, which locks the report more strongly than the contract's lock
+table allows. Approval uniqueness (`uq_review_one_approval_per_event`) is
+verified only in `planbridge_test`; the development database `planbridge`
+has not been migrated and was never touched. No HTTP endpoint exists.
+
+The working tree is clean apart from the untracked investigation and review
 documents, which are deliberately not tracked.
 
 `docs/project-contract.md` remains the authoritative specification. This
@@ -116,7 +132,10 @@ Every file below was confirmed present with the line count shown, on
 `matching_explanations.py` | 213 | evidence prose | complete, pure |
 `origin.py` | 222 | the 5-step computed origin state | complete, pure |
 `origin_admission.py` | 102 | the gate's admission decision | complete, pure |
-`origin_service.py` | 666 | state from rows, admission, review, correction, approval guard | complete, **nothing calls it** |
+`origin_service.py` | 666 | state from rows, admission, review, correction, approval guard | complete; the approval guard is not called (see the 2026-12-16 update) |
+`matching_service.py` | | one-transaction matching with run records | complete (2026-12-15) |
+`approval_rules.py` | | the permitted-update policy as pure functions | complete (2026-12-15) |
+`review_service.py` | | `approve_event`, `reject_event`, `request_clarification` | complete (2026-12-16) |
 
 | `backend/evaluation/` | Lines | Responsibility |
 |---|---:|---|
@@ -138,14 +157,17 @@ Every file below was confirmed present with the line count shown, on
 `progress_reports` | `progress_report_import.py` |
 `progress_events` | `progress_event_extraction.py` |
 `origin_assertions` | `origin_service.py` |
-`audit_records` | `origin_service.py` only |
-`match_results` | **nothing** |
-`review_decisions` | **nothing** |
+`audit_records` | `origin_service.py`, `review_service.py` |
+`match_results` | `matching_service.py` |
+`matching_runs` | `matching_service.py` |
+`review_decisions` | `review_service.py` |
 
-**Not implemented anywhere**, confirmed by search: the locator rule (no
-file in `app/` or `evaluation/` contains "locator"), matching
-persistence, any approval workflow, and any HTTP endpoint beyond
-`/health`. `revalidate_origin_for_approval` is referenced only by tests.
+**Not implemented anywhere**, as of 2026-12-16: any HTTP endpoint beyond
+`/health`. (When this document was written the locator rule, matching
+persistence and the approval workflow were also missing; the first has
+since been written, and the other two are the matching and review
+services above.) `revalidate_origin_for_approval` is referenced only by
+tests.
 
 ### 2.1 Planned-activity import — complete
 
@@ -1731,8 +1753,9 @@ re-run them rather than quoting them.**
     has no router, schema or error-handling conventions to follow yet, so
     step 2 delivered the service layer and invented no API. Exposing these
     operations over HTTP is separate work.
-12. **No approval workflow exists, so origin revalidation is an uncalled
-    guard.** `revalidate_origin_for_approval` takes the report lock and
+12. **(Superseded 2026-12-16: the review service now exists and does
+    revalidate origin, without calling this guard.) No approval workflow
+    exists, so origin revalidation is an uncalled guard.** `revalidate_origin_for_approval` takes the report lock and
     recomputes the state, and tests prove it blocks after a correction —
     but nothing calls it, because no approval service exists to call it
     from. The contract's requirement that approval revalidate origin
